@@ -89,6 +89,7 @@ mod host;
 mod hues;
 #[cfg(test)]
 mod idle_tests;
+mod import_log;
 #[cfg(test)]
 mod import_tests;
 mod interface_choice;

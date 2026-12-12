@@ -1062,7 +1062,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     fun isPluginFile(uri: android.net.Uri) = fileName(uri)?.let { name -> pluginEndings.any { name.endsWith(it, ignoreCase = true) } } == true
 
     /** Asks about the plugin file at [uri]: nothing in it runs, and nothing is kept until it is accepted. What can't be imported says why. */
-    fun offerPlugin(uri: android.net.Uri) {
+    fun offerPlugin(uri: android.net.Uri, from: String = "the Plugins page's Import (picker)") {
         viewModelScope.launch {
             val most = io.github.artcraftandroid.procraft.core.pluginFileMostBytes().toLong() + 1
             val bytes = withContext(Dispatchers.IO) {
@@ -1081,11 +1081,13 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             if (bytes == null) {
+                logRefused(from, uri, null, withContext(Dispatchers.IO) { fileName(uri) }, listOf("plugins"), "it can't be read")
                 message = "This file can't be read."
                 return@launch
             }
             val offer = plugins.inspect(bytes)
             if (offer.refused != null) {
+                logRefused(from, uri, null, withContext(Dispatchers.IO) { fileName(uri) }, listOf("plugins"), offer.refused ?: "")
                 message = offer.refused
                 return@launch
             }
@@ -3047,11 +3049,12 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [newFromPicture], the artwork called [title] (an imported file's name). */
-    private suspend fun pictureArtwork(uri: android.net.Uri, title: String = "Untitled Artwork") {
+    private suspend fun pictureArtwork(uri: android.net.Uri, title: String = "Untitled Artwork", from: String = GALLERY_PICKER) {
         // in Display P3 if the picture is, else in sRGB
         val p3 = withContext(Dispatchers.IO) { pictureIsP3(uri) }
         val image = withContext(Dispatchers.IO) { decodePicture(uri, p3) }
         if (image == null) {
+            logRefused(from, uri, null, withContext(Dispatchers.IO) { fileName(uri) }, listOf("artworks of ours", "PSD", "PDF", "pictures"), "not a kind of file the gallery imports, or a picture that can't be decoded")
             message = "This picture can't be opened."
             return
         }
@@ -3480,18 +3483,18 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * A file from elsewhere into the gallery, with the import card: an artwork file (opened once
      * in, as the gallery's Import does), or a picture as a new artwork.
      */
-    fun importFile(uri: android.net.Uri) {
-        viewModelScope.launch { importWithCard(uri, open = true) }
+    fun importFile(uri: android.net.Uri, from: String = GALLERY_PICKER) {
+        viewModelScope.launch { importWithCard(uri, open = true, from = from) }
     }
 
     /**
      * [uri] brought in with the import card showing its name; the one artwork it made opened if
      * [open]. Cancel throws away what it made.
      */
-    private suspend fun importWithCard(uri: android.net.Uri, open: Boolean) {
+    private suspend fun importWithCard(uri: android.net.Uri, open: Boolean, from: String = GALLERY_PICKER) {
         if (importBusy || exportShown != null) return
         val name = withContext(Dispatchers.IO) { fileName(uri) } ?: "Untitled"
-        val made = withImportCard(name) { importOne(uri) } ?: return
+        val made = withImportCard(name) { importOne(uri, from) } ?: return
         if (open && session == null && made.size == 1) openImported(made.first())
     }
 
@@ -3628,12 +3631,13 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun isModelName(name: String) = MODEL_EXTENSIONS.any { name.endsWith(".$it", ignoreCase = true) }
 
-    private suspend fun importOne(uri: android.net.Uri) {
+    private suspend fun importOne(uri: android.net.Uri, from: String) {
         val resolver = getApplication<Application>().contentResolver
         val head = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { s -> ByteArray(4).also { s.read(it) } } }.getOrNull() }
         val name = withContext(Dispatchers.IO) { fileName(uri) }
         // a file that can't be read at all (one the app isn't allowed to) is no picture either
         if (head == null) {
+            logRefused(from, uri, null, name, listOf("reading its first bytes"), "it can't be read (not allowed, or gone)")
             message = "This file can't be opened."
             return
         }
@@ -3644,26 +3648,28 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         // isn't read into memory to find out what it is
         val zipFile = if (zip) withContext(Dispatchers.IO) { cacheCopy(uri) } else null
         if (zip && zipFile == null) {
+            if (!importCancelled) logRefused(from, uri, null, name, listOf("copying the zip"), if (copyNoRoom) "no room to copy it" else "its copy couldn't be read")
             if (!importCancelled) message = if (copyNoRoom) NO_ROOM_TO_IMPORT else "This file can't be opened."
             return
         }
         try {
-            importOne(uri, head, name, foreign, zipFile)
+            importOne(uri, head, name, foreign, zipFile, from)
         } finally {
             zipFile?.delete()
         }
     }
 
     /** [importOne] past the file's first bytes: [zipFile], a copy of a zip, read as what it holds. */
-    private suspend fun importOne(uri: android.net.Uri, head: ByteArray?, name: String?, foreign: Boolean, zipFile: File?) {
+    private suspend fun importOne(uri: android.net.Uri, head: ByteArray?, name: String?, foreign: Boolean, zipFile: File?, from: String) {
         val kind = zipFile?.let { f -> withContext(Dispatchers.IO) { io.github.artcraftandroid.procraft.core.zipFileKind(f.path) } }
         // the zip whole, read only for what needs all of it (a model's files)
         suspend fun zipBytes() = zipFile?.let { f -> withContext(Dispatchers.IO) { runCatching { f.readBytes() }.getOrNull() } }
         if (kind == io.github.artcraftandroid.procraft.core.ZipKind.Brushes && zipFile != null) {
-            addBrushesFile(zipFile, name)
+            addBrushesFile(zipFile, name, from)
         } else if ((foreign || kind == io.github.artcraftandroid.procraft.core.ZipKind.Swatches) && importSwatches(uri)) {
             message = "Palette added."
         } else if (foreign) {
+            logRefused(from, uri, zipFile, name, listOf("palettes"), "the palette can't be read")
             message = "This palette can't be read."
         } else if (name != null && isModelName(name)) {
             newFromModel(uri, name)
@@ -3673,6 +3679,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 val dir = importFolder()
                 io.github.artcraftandroid.procraft.core.unpackModelArtwork(zipFile.path, dir.path).also { if (!it) dir.deleteRecursively() }
             }
+            if (!ok) logRefused(from, uri, zipFile, name, listOf("a model's artwork"), "the model's artwork couldn't be unpacked")
             if (ok) refreshGallery() else message = "This file can't be opened."
         } else if (kind is io.github.artcraftandroid.procraft.core.ZipKind.Model) {
             // a model zipped with its material file and images (as a folder of them)
@@ -3682,10 +3689,11 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             // another app's brushes, read from a copy (a zip's is made already)
             val copy = zipFile ?: withContext(Dispatchers.IO) { cacheCopy(uri) }
             if (copy == null) {
+                if (!importCancelled) logRefused(from, uri, null, name, listOf("other apps' brush files"), if (copyNoRoom) "no room to copy it" else "its copy couldn't be read", brushes = true)
                 if (!importCancelled) message = if (copyNoRoom) NO_ROOM_TO_IMPORT else "This file has no brushes in it."
             } else {
                 try {
-                    addBrushesFile(copy, name)
+                    addBrushesFile(copy, name, from)
                 } finally {
                     if (copy !== zipFile) withContext(Dispatchers.IO) { copy.delete() }
                 }
@@ -3704,10 +3712,11 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 failure = read.exceptionOrNull()
                 (read.getOrNull() == true || importPackage(zipFile, dir)).also { if (!it) dir.deleteRecursively() }
             }
+            if (!ok) logRefused(from, uri, zipFile, name, listOf("artworks of ours", "layered packages"), if (noRoom(fullBefore, failure)) "no room to keep it" else "neither read it${failure?.let { " ($it)" } ?: ""}")
             if (ok) refreshGallery() else message = if (noRoom(fullBefore, failure)) NO_ROOM_TO_IMPORT else "This file can't be opened."
         } else {
             // named after its file, as a picture opened on the computer is
-            pictureArtwork(uri, name?.substringBeforeLast('.')?.trim()?.ifBlank { null } ?: "Untitled Artwork")
+            pictureArtwork(uri, name?.substringBeforeLast('.')?.trim()?.ifBlank { null } ?: "Untitled Artwork", from)
         }
     }
 
@@ -6499,6 +6508,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                     }.getOrNull()
                 }
                 if (image == null) {
+                    logRefused("Insert a picture (picker)", uri, null, withContext(Dispatchers.IO) { fileName(uri) }, listOf("pictures"), "a picture that can't be decoded")
                     message = "This picture can't be opened."
                 } else if (s != null && session === s) {
                     stopReading()
@@ -7423,12 +7433,43 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * its set is shown, or comes in as a library of its own, in use (not if the card's Cancel was
      * tapped meanwhile).
      */
-    fun importBrushes(uri: android.net.Uri) {
+    /**
+     * The log told, in one line, of a file an import didn't take: [from] where it came from (the
+     * picker, a share, an open), its [name] and size, what its first bytes say it is (read from
+     * [file], else [uri]), which readers [tried] it and [why] it didn't come in. With [brushes],
+     * whether a plugin switched off reads that kind of brush file, never naming it.
+     */
+    private suspend fun logRefused(
+        from: String,
+        uri: android.net.Uri?,
+        file: File?,
+        name: String?,
+        tried: List<String>,
+        why: String,
+        brushes: Boolean = false,
+    ) {
+        val line = withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = getApplication<Application>().contentResolver
+                val size = file?.takeIf { it.isFile }?.length() ?: uri?.let { u ->
+                    runCatching { resolver.openAssetFileDescriptor(u, "r")?.use { it.length.takeIf { l -> l >= 0 } } }.getOrNull()
+                }
+                val head = runCatching {
+                    (file?.takeIf { it.isFile }?.inputStream() ?: uri?.let { resolver.openInputStream(it) })?.use { firstBytes(it, 32) }
+                }.getOrNull() ?: ByteArray(0)
+                val endings = if (brushes) runCatching { plugins.offBrushFileEndings() }.getOrNull() ?: emptyList() else null
+                io.github.artcraftandroid.procraft.core.importRefusedLine(from, name, size?.toULong(), head, tried, why, endings)
+            }.getOrElse { "import refused, from $from: \"$name\"; tried ${tried.joinToString()}; $why (its facts unread: $it)" }
+        }
+        AppLog.w("import", line)
+    }
+
+    fun importBrushes(uri: android.net.Uri, from: String = "the brush library's Import (picker)") {
         viewModelScope.launch {
             if (importBusy || exportShown != null) return@launch
             val name = withContext(Dispatchers.IO) { fileName(uri) }
             importNotice = null
-            val made = withImportCard(name ?: "Untitled") { importBrushesFrom(uri, name) }
+            val made = withImportCard(name ?: "Untitled") { importBrushesFrom(uri, name, from) }
             // once the card has gone: what came in, or what a plugin's brush engine couldn't do
             if (made != null) importNotice?.let { tellImport(it) }
             importNotice = null
@@ -7472,14 +7513,15 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * through, so a set of a gigabyte and more is never held in memory), then read from there a
      * brush at a time (see [addBrushesFile]).
      */
-    private suspend fun importBrushesFrom(uri: android.net.Uri, name: String?) {
+    private suspend fun importBrushesFrom(uri: android.net.Uri, name: String?, from: String) {
         val copy = withContext(Dispatchers.IO) { cacheCopy(uri) }
         if (copy == null) {
+            if (!importCancelled) logRefused(from, uri, null, name, listOf("copying it"), if (copyNoRoom) "no room to copy it" else "it can't be read", brushes = true)
             if (!importCancelled) message = if (copyNoRoom) NO_ROOM_TO_IMPORT else "This file could not be read."
             return
         }
         try {
-            addBrushesFile(copy, name)
+            addBrushesFile(copy, name, from)
         } finally {
             withContext(Dispatchers.IO) { copy.delete() }
         }
@@ -7492,7 +7534,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * and reads a brush, set or library file a brush at a time off the main thread, the import
      * card's pie following it; they join the library here, once nothing holds a place in it.
      */
-    private suspend fun addBrushesFile(file: File, name: String?) {
+    private suspend fun addBrushesFile(file: File, name: String?, from: String) {
         val s = session
         if (s == null) {
             // ours are told by the names in the zip; another app's file is read to see that it holds any
@@ -7509,6 +7551,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (importCancelled) return
             if (!any) {
+                logRefused(from, null, file, name, BRUSH_READERS, said ?: "no brushes in it", brushes = true)
                 message = said ?: "This file has no brushes in it."
                 return
             }
@@ -7525,6 +7568,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 return
             }
             if (read == null) {
+                logRefused(from, null, file, name, BRUSH_READERS, reading.notice() ?: "no brushes in it", brushes = true)
                 message = reading.notice() ?: "This file has no brushes in it."
                 return
             }
@@ -11354,6 +11398,24 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         private const val COPY_ROOM_SPARE = 64L shl 20
 
         /** Told once when the device has no room for a file brought in. */
+        /** Where a file picked in the gallery comes from, as a refused import's log line says it. */
+        const val GALLERY_PICKER = "the gallery's Import (picker)"
+
+        /** What reads a brush file in turn, as a refused import's log line says it. */
+        private val BRUSH_READERS = listOf("brush files of ours", "other apps' brush files", "plugins' brush engines")
+
+        /** Up to [most] of [input]'s first bytes (fewer if it is shorter). */
+        fun firstBytes(input: java.io.InputStream, most: Int): ByteArray {
+            val head = ByteArray(most)
+            var have = 0
+            while (have < most) {
+                val read = input.read(head, have, most - have)
+                if (read < 0) break
+                have += read
+            }
+            return head.copyOf(have)
+        }
+
         private const val NO_ROOM_TO_IMPORT = "There isn't enough room on this device to import this file."
         private const val IMPORT_CREEP_TO = 0.95f
 

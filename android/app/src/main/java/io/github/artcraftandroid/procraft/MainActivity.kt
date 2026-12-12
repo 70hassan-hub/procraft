@@ -183,15 +183,16 @@ class MainActivity : ComponentActivity() {
                 androidx.core.content.IntentCompat.getParcelableExtra(intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
             else -> null
         } ?: return
+        val from = if (intent.action == android.content.Intent.ACTION_SEND) "another app's Share" else "another app's Open with"
         intent.action = null
         // a plugin is asked about where the app stands: it needs no artwork closed
         if (vm.isPluginFile(uri)) {
-            vm.offerPlugin(uri)
+            vm.offerPlugin(uri, from)
             return
         }
         // the artwork open is left (saved) first; one that can't be saved stays, and the file comes in
         // only if it is left without saving
-        if (vm.screen == io.github.artcraftandroid.procraft.canvas.Screen.CANVAS) vm.closeArtwork { vm.importFile(uri) } else vm.importFile(uri)
+        if (vm.screen == io.github.artcraftandroid.procraft.canvas.Screen.CANVAS) vm.closeArtwork { vm.importFile(uri, from) } else vm.importFile(uri, from)
     }
 
     override fun onStart() {

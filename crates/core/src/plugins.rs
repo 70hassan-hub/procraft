@@ -2225,6 +2225,24 @@ impl Plugins {
         shown
     }
 
+    /// The endings (lower case, no dot, each once) of the brush files the brush engines of the
+    /// plugins switched off read: what a refused import's log line says could have read it,
+    /// without naming any plugin.
+    pub fn off_brush_file_endings(&self) -> Vec<String> {
+        let Some(store) = self.store.as_deref() else { return Vec::new() };
+        let mut endings: Vec<String> = self
+            .plugins()
+            .into_iter()
+            .filter(|p| !p.on)
+            .flat_map(|p| crate::plugin_file::read_brush_engines(store, &p.id, &p.version))
+            .flat_map(|e| e.accepts)
+            .map(|a| a.trim_start_matches(['*', '.']).to_ascii_lowercase())
+            .collect();
+        endings.sort();
+        endings.dedup();
+        endings
+    }
+
     /// Moves plugin `id` to place `to` on the Plugins page (past the end: the last), the order
     /// written down whole in the store for the next start. Only the page goes by it. What to tell
     /// if it couldn't be kept, said once until it can be (the page shows the order meanwhile);
