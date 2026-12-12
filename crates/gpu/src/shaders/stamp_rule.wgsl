@@ -28,41 +28,44 @@ fn rule_stamp(k: u32, p: vec2<f32>, out: ptr<function, StampOut>) -> bool {
     // the quad, a pixel to spare past the stamp (the round tip: its picture's square, as vs_stamp)
     let apron = select(vec2<f32>(1.0), round_apron(half), su.shape < 0 && su.shape_sharp == 0u);
     let reach = (half + apron) / half;
-    if (abs(q.x) > reach.x || abs(q.y) > reach.y) {
-        return false;
+    let inside = !(abs(q.x) > reach.x || abs(q.y) > reach.y);
+    if (inside) {
+        let grain_offset = vec2<f32>(rule_float(b + 6u), rule_float(b + 7u));
+        let flip = vec2<f32>(rule_float(b + 8u), rule_float(b + 9u));
+        let tint = vec4<f32>(rule_float(b + 10u), rule_float(b + 11u), rule_float(b + 12u), rule_float(b + 13u));
+        let look = vec4<f32>(rule_float(b + 14u), rule_float(b + 15u), rule_float(b + 16u), rule_float(b + 17u));
+        let more = vec4<f32>(rule_float(b + 18u), rule_float(b + 19u), rule_float(b + 20u), rule_float(b + 21u));
+        let turn = rule_float(b + 23u);
+        (*out).pos = vec4<f32>(p, 0.0, 1.0);
+        (*out).q = q;
+        (*out).radius = r;
+        (*out).alpha = rule_float(b + 3u);
+        (*out).grain_at = grain_read(grain_offset, d, turn, look.y);
+        (*out).fill = flip * half / (half + QUAD_REACH);
+        (*out).color = mix(tinted(su.color.rgb, tint, rule_float(b + 22u)), su.secondary.rgb, look.z);
+        (*out).look = look;
+        (*out).grain_press = more.x;
+        (*out).grain_bleed = more.y;
+        (*out).transfer = more.z;
+        (*out).layer = su.shape + i32(rule_float(b + 24u));
+        (*out).finish = vec3<f32>(rule_float(b + 25u), rule_float(b + 26u), rule_float(b + 27u));
     }
-    let grain_offset = vec2<f32>(rule_float(b + 6u), rule_float(b + 7u));
-    let flip = vec2<f32>(rule_float(b + 8u), rule_float(b + 9u));
-    let tint = vec4<f32>(rule_float(b + 10u), rule_float(b + 11u), rule_float(b + 12u), rule_float(b + 13u));
-    let look = vec4<f32>(rule_float(b + 14u), rule_float(b + 15u), rule_float(b + 16u), rule_float(b + 17u));
-    let more = vec4<f32>(rule_float(b + 18u), rule_float(b + 19u), rule_float(b + 20u), rule_float(b + 21u));
-    let turn = rule_float(b + 23u);
-    (*out).pos = vec4<f32>(p, 0.0, 1.0);
-    (*out).q = q;
-    (*out).radius = r;
-    (*out).alpha = rule_float(b + 3u);
-    (*out).grain_at = grain_read(grain_offset, d, turn, look.y);
-    (*out).fill = flip * half / (half + QUAD_REACH);
-    (*out).color = mix(tinted(su.color.rgb, tint, rule_float(b + 22u)), su.secondary.rgb, look.z);
-    (*out).look = look;
-    (*out).grain_press = more.x;
-    (*out).grain_bleed = more.y;
-    (*out).transfer = more.z;
-    (*out).layer = su.shape + i32(rule_float(b + 24u));
-    (*out).finish = vec3<f32>(rule_float(b + 25u), rule_float(b + 26u), rule_float(b + 27u));
-    return true;
+    return inside;
 }
 
 // `x` rounded to the nearest half float (ties to even), kept in a float: worked out on its bits,
 // so that no compiler takes a round trip through half floats for one that changes nothing
 fn to_half(x: f32) -> f32 {
+    var h = 0.0;
     if (abs(x) < 6.1035156e-5) {
         // below half floats' normal range: their step there
-        return round(x * 16777216.0) / 16777216.0;
+        h = round(x * 16777216.0) / 16777216.0;
+    } else {
+        let b = bitcast<u32>(x);
+        let kept = b + 4095u + ((b >> 13u) & 1u);
+        h = bitcast<f32>(kept & 0xffffe000u);
     }
-    let b = bitcast<u32>(x);
-    let kept = b + 4095u + ((b >> 13u) & 1u);
-    return bitcast<f32>(kept & 0xffffe000u);
+    return h;
 }
 
 // `c` rounded to half floats

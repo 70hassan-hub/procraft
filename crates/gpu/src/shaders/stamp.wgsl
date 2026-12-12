@@ -177,13 +177,13 @@ fn lightness_from(colour: vec3<f32>, g: f32, strength: f32) -> vec3<f32> {
 // colour's own, the stronger the further from it); or between the colour and the secondary
 fn tip_colour(colour: vec3<f32>, t: vec4<f32>, strength: f32) -> vec3<f32> {
     let straight = t.rgb / max(t.a, 1e-5);
-    if (su.tip_kind == 1u) {
-        return straight;
-    }
+    var c = straight;
     if (su.tip_kind == 2u) {
-        return lightness_from(colour, straight.r, strength);
+        c = lightness_from(colour, straight.r, strength);
+    } else if (su.tip_kind != 1u) {
+        c = mix(colour, su.secondary.rgb, straight.r);
     }
-    return mix(colour, su.secondary.rgb, straight.r);
+    return c;
 }
 
 // hue (0..1), saturation and brightness of a colour, and back
@@ -191,18 +191,19 @@ fn to_hsb(c: vec3<f32>) -> vec3<f32> {
     let hi = max(c.r, max(c.g, c.b));
     let lo = min(c.r, min(c.g, c.b));
     let d = hi - lo;
-    if (d <= 1e-5) {
-        return vec3<f32>(0.0, 0.0, hi);
+    var hsb = vec3<f32>(0.0, 0.0, hi);
+    if (!(d <= 1e-5)) {
+        var h = 0.0;
+        if (hi == c.r) {
+            h = (c.g - c.b) / d;
+        } else if (hi == c.g) {
+            h = (c.b - c.r) / d + 2.0;
+        } else {
+            h = (c.r - c.g) / d + 4.0;
+        }
+        hsb = vec3<f32>(fract(h / 6.0), d / hi, hi);
     }
-    var h = 0.0;
-    if (hi == c.r) {
-        h = (c.g - c.b) / d;
-    } else if (hi == c.g) {
-        h = (c.b - c.r) / d + 2.0;
-    } else {
-        h = (c.r - c.g) / d + 4.0;
-    }
-    return vec3<f32>(fract(h / 6.0), d / hi, hi);
+    return hsb;
 }
 
 fn from_hsb(c: vec3<f32>) -> vec3<f32> {
@@ -212,13 +213,14 @@ fn from_hsb(c: vec3<f32>) -> vec3<f32> {
 
 // `c` tinted: its hue turned, its saturation and brightness each kept by so much and added to
 fn tinted(c: vec3<f32>, t: vec4<f32>, brightness_add: f32) -> vec3<f32> {
-    if (all(t == vec4<f32>(0.0, 1.0, 0.0, 1.0)) && brightness_add == 0.0) {
-        return c;
+    var out = c;
+    if (!(all(t == vec4<f32>(0.0, 1.0, 0.0, 1.0)) && brightness_add == 0.0)) {
+        let hsb = to_hsb(c);
+        let s = clamp(hsb.y * t.y + t.z, 0.0, 1.0);
+        let b = clamp(hsb.z * t.w + brightness_add, 0.0, 1.0);
+        out = from_hsb(vec3<f32>(fract(hsb.x + t.x), s, b));
     }
-    let hsb = to_hsb(c);
-    let s = clamp(hsb.y * t.y + t.z, 0.0, 1.0);
-    let b = clamp(hsb.z * t.w + brightness_add, 0.0, 1.0);
-    return from_hsb(vec3<f32>(fract(hsb.x + t.x), s, b));
+    return out;
 }
 
 // How far a shape's quad reaches from its middle along its narrower way (pixels), from its radius
@@ -228,10 +230,11 @@ fn tinted(c: vec3<f32>, t: vec4<f32>, brightness_add: f32) -> vec3<f32> {
 // from the level its width needs, a squashed shape's thin strands broke into dashes and dots.)
 fn narrow_reach(r: f32, fill: vec2<f32>) -> f32 {
     let wide = r + QUAD_REACH;
-    if (abs(fill.y) >= abs(fill.x)) {
-        return wide;
+    var reach = wide;
+    if (!(abs(fill.y) >= abs(fill.x))) {
+        reach = min(wide, QUAD_REACH / max(1.0 - abs(fill.y), 1e-6));
     }
-    return min(wide, QUAD_REACH / max(1.0 - abs(fill.y), 1e-6));
+    return reach;
 }
 
 // the shape image's texel under `uv`, unfiltered

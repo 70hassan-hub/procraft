@@ -275,11 +275,12 @@ fn stroke_at(p: vec2<i32>) -> vec4<f32> {
 // burnt edges: the stroke's result `r` blended once more with the paint that was under it, by
 // `w` (nothing shows where the layer was empty)
 fn burnt(under: vec4<f32>, r: vec4<f32>, w: f32) -> vec4<f32> {
-    if (w <= 0.0) {
-        return r;
+    var out = r;
+    if (!(w <= 0.0)) {
+        let b = blend(under, r, lu.burnt_blend);
+        out = mix(r, vec4<f32>(unpremultiply(b) * r.a, r.a), clamp(w, 0.0, 1.0));
     }
-    let b = blend(under, r, lu.burnt_blend);
-    return mix(r, vec4<f32>(unpremultiply(b) * r.a, r.a), clamp(w, 0.0, 1.0));
+    return out;
 }
 
 // a layer with the stroke in progress on it applied
@@ -288,35 +289,31 @@ fn with_stroke(c0: vec4<f32>, p: vec2<i32>) -> vec4<f32> {
     if (lu.stroke_mode == 4u) {
         // where it reaches its alpha is marked by 1, so that clear can be laid down as well
         let t = textureLoad(stroke_tex, p, 0);
-        return select(c0, vec4<f32>(t.rgb, t.a - 1.0), t.a >= 0.5);
-    }
-    if (lu.stroke_mode == 5u) {
+        c = select(c0, vec4<f32>(t.rgb, t.a - 1.0), t.a >= 0.5);
+    } else if (lu.stroke_mode == 5u) {
         // the same in a stroke of 8 bits a channel: its alpha a half more, halved
         let t = textureLoad(stroke_tex, p, 0);
-        return select(c0, vec4<f32>(t.rgb, 2.0 * t.a - 1.0), t.a >= 0.25);
-    }
-    if (lu.stroke_mode == 6u || lu.stroke_mode == 7u) {
+        c = select(c0, vec4<f32>(t.rgb, 2.0 * t.a - 1.0), t.a >= 0.25);
+    } else if (lu.stroke_mode == 6u || lu.stroke_mode == 7u) {
         // a colour (solid) filling what is selected (the stroke's red): over the layer as much as
         // is selected (6), or only over its paint with its alpha kept (7)
         let k = textureLoad(stroke_tex, p, 0).r;
         let locked = vec4<f32>(lu.solid.rgb * (k * c0.a) + c0.rgb * (1.0 - k), c0.a);
         let over = vec4<f32>(lu.solid.rgb * k, k) + c0 * (1.0 - k);
-        return select(over, locked, lu.stroke_mode == 7u);
-    }
-    if (lu.stroke_mode != 0u) {
+        c = select(over, locked, lu.stroke_mode == 7u);
+    } else if (lu.stroke_mode != 0u) {
         let px = stroke_pixel(p, c0);
         let s = px.s;
         // where the stroke left nothing (no paint, no burnt edge) the layer is as it was
-        if (s.a <= 0.0 && px.burn <= 0.0) {
-            return c0;
-        }
-        if (lu.stroke_mode == 2u) {
-            c = c * (1.0 - s.a);
-        } else {
-            // painted (1), or recoloured keeping the layer's alpha (3): the blend written once, as
-            // Direct3D 12's compiler takes a long while over each copy of its modes
-            let painted = burnt(c0, stroke_into(c, s), px.burn);
-            c = select(painted, painted * (c.a / max(painted.a, 1e-6)), lu.stroke_mode == 3u);
+        if (!(s.a <= 0.0 && px.burn <= 0.0)) {
+            if (lu.stroke_mode == 2u) {
+                c = c * (1.0 - s.a);
+            } else {
+                // painted (1), or recoloured keeping the layer's alpha (3): the blend written
+                // once, as Direct3D 12's compiler takes a long while over each copy of its modes
+                let painted = burnt(c0, stroke_into(c, s), px.burn);
+                c = select(painted, painted * (c.a / max(painted.a, 1e-6)), lu.stroke_mode == 3u);
+            }
         }
     }
     return c;
@@ -424,12 +421,13 @@ fn paper_height(at: vec2<f32>) -> f32 {
 // darker as deep as it says
 @fragment
 fn fs_solid(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    var c = lu.solid;
     if (lu.paper.z > 0.0 && lu.solid.a > 0.0) {
         let at = pos.xy / lu.scaled.x + lu.scaled.yz;
         let shade = 1.0 - lu.paper.z * (1.0 - paper_height(at));
-        return vec4<f32>(lu.solid.rgb * shade, lu.solid.a);
+        c = vec4<f32>(lu.solid.rgb * shade, lu.solid.a);
     }
-    return lu.solid;
+    return c;
 }
 
 // the finished stroke at its opacity: blended "over" into the layer to paint, or as
@@ -463,9 +461,10 @@ fn unsquared(c: vec4<f32>) -> vec4<f32> {
 
 // the stroke `s` into the layer `b`: blended by its mode, and with luminance blending mixed in
 // by its coverage in squared colour (the colour it lays down where it covers fully, mixed with
-// the layer's). One way out, at the end: Samsung's Xclipse compiler, given a return part way
-// with more after it, drew every pixel of an open stroke's layer wrong (black, or partly covered
-// pixels solid: #153), whichever way the pixel went.
+// the layer's). One way out, at the end, as every function here has (see blend.wgsl): Samsung's
+// Xclipse compiler, given a return part way with more after it, drew every pixel of an open
+// stroke's layer wrong (black, or partly covered pixels solid: #153), whichever way the pixel
+// went.
 fn stroke_into(b: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
     let mode = lu.stroke_blend & 255u;
     var into = blend(b, s, mode);

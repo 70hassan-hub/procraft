@@ -20179,6 +20179,57 @@ fn start_reading_part(gpu: &Gpu, texture: &wgpu::Texture, rect: IRect) -> Readba
 
 #[cfg(test)]
 mod tests {
+    /// Every function of the shaders that lay a stroke's stamps (drawn, or by their rule in a
+    /// compute or a fragment pass) and show and commit the stroke leaves at its end, never part
+    /// way: Samsung's Xclipse compiler, given a return part way through a function with more
+    /// after it, drew partly covered stroke pixels solid, so soft edges came out hard and a
+    /// brush's grain was lost (#153, and a textured brush drawn solid on a Galaxy Tab S10 FE).
+    #[test]
+    fn the_stroke_shaders_leave_every_function_at_its_end() {
+        use wgpu::naga::{Block, Statement};
+        // the returns in `block` but one that is its last statement where `at_end`
+        fn part_way(block: &Block, at_end: bool) -> usize {
+            let last = block.len().saturating_sub(1);
+            block
+                .iter()
+                .enumerate()
+                .map(|(i, s)| match s {
+                    Statement::Return { .. } => usize::from(!(at_end && i == last)),
+                    Statement::Block(b) => part_way(b, false),
+                    Statement::If { accept, reject, .. } => part_way(accept, false) + part_way(reject, false),
+                    Statement::Switch { cases, .. } => cases.iter().map(|c| part_way(&c.body, false)).sum(),
+                    Statement::Loop { body, continuing, .. } => part_way(body, false) + part_way(continuing, false),
+                    _ => 0,
+                })
+                .sum()
+        }
+        let blend = include_str!("shaders/blend.wgsl");
+        let stamp = include_str!("shaders/stamp.wgsl");
+        let rule = include_str!("shaders/stamp_rule.wgsl");
+        let shaders = [
+            ("stamp", format!("{blend}{stamp}")),
+            ("composite", format!("{blend}{}", include_str!("shaders/composite.wgsl"))),
+            ("stamp rule", format!("{blend}{stamp}{rule}{}", include_str!("shaders/stamp_rule_compute.wgsl"))),
+            ("stamp rule frag", format!("{blend}{stamp}{rule}{}", include_str!("shaders/stamp_rule_frag.wgsl"))),
+        ];
+        let mut found = Vec::new();
+        for (name, source) in &shaders {
+            let module = wgpu::naga::front::wgsl::parse_str(source).unwrap();
+            let functions = module
+                .functions
+                .iter()
+                .map(|(_, f)| (f.name.clone().unwrap_or_default(), f))
+                .chain(module.entry_points.iter().map(|e| (e.name.clone(), &e.function)));
+            for (function, f) in functions {
+                let n = part_way(&f.body, true);
+                if n > 0 {
+                    found.push(format!("{name}: {function} ({n} part way)"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "functions that return part way: {found:#?}");
+    }
+
     /// The shaders that draw the canvas onto the screen (and the glass's picture of it) take no
     /// derivatives and read nothing by them: on a PowerVR B-Series BXM-8-256's Vulkan, where they
     /// were the only shaders that did (`dpdx` and `dpdy` for the edge, `textureSample` for the

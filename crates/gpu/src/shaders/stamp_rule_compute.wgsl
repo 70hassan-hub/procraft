@@ -43,12 +43,13 @@ fn rule_plain(px: vec2<i32>, at: vec2<u32>) -> vec4<f32> {
 fn cs_stamp_rule(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
     let at = tile.xy * RULE_TILE + local.xy;
     let px = rule_pixel(at);
-    if (!rule_on_canvas(px)) {
-        return;
+    if (rule_on_canvas(px)) {
+        let paint = rule_plain(px, at);
+        let o = at.y * RULE_ROW + at.x;
+        rule_out[o] = vec2<u32>(pack2x16float(paint.rg), pack2x16float(paint.ba));
     }
-    let paint = rule_plain(px, at);
-    let o = at.y * RULE_ROW + at.x;
-    rule_out[o] = vec2<u32>(pack2x16float(paint.rg), pack2x16float(paint.ba));
+    // (one way out, at the end: see blend.wgsl)
+    return;
 }
 
 // Where the part goes on OpenGL ES, in place of `rule_out`: a texture of half floats, copied into
@@ -61,10 +62,11 @@ fn cs_stamp_rule(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocati
 fn cs_stamp_rule_image(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
     let at = tile.xy * RULE_TILE + local.xy;
     let px = rule_pixel(at);
-    if (!rule_on_canvas(px)) {
-        return;
+    if (rule_on_canvas(px)) {
+        textureStore(rule_image, vec2<i32>(at), rule_plain(px, at));
     }
-    textureStore(rule_image, vec2<i32>(at), rule_plain(px, at));
+    // (one way out, at the end: see blend.wgsl)
+    return;
 }
 
 // A dual brush's part laid by its rule (its stroke or its second), carried from lot to lot: its
@@ -111,15 +113,16 @@ fn rule_carried_laid(px: vec2<i32>, at: vec2<u32>, tile: vec2<u32>) -> RuleCarri
 fn cs_stamp_rule_carried(@builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
     let at = tile.xy * RULE_TILE + local.xy;
     let px = rule_pixel(at);
-    if (!rule_on_canvas(px)) {
-        return;
+    if (rule_on_canvas(px)) {
+        let laid = rule_carried_laid(px, at, tile.xy);
+        let o = at.y * RULE_ROW + at.x;
+        rule_out[o] = vec2<u32>(pack2x16float(laid.halved.rg), pack2x16float(laid.halved.ba));
+        let bits = bitcast<vec4<u32>>(laid.paint);
+        rule_out[RULE_CARRY_AT + 2u * o] = bits.xy;
+        rule_out[RULE_CARRY_AT + 2u * o + 1u] = bits.zw;
     }
-    let laid = rule_carried_laid(px, at, tile.xy);
-    let o = at.y * RULE_ROW + at.x;
-    rule_out[o] = vec2<u32>(pack2x16float(laid.halved.rg), pack2x16float(laid.halved.ba));
-    let bits = bitcast<vec4<u32>>(laid.paint);
-    rule_out[RULE_CARRY_AT + 2u * o] = bits.xy;
-    rule_out[RULE_CARRY_AT + 2u * o + 1u] = bits.zw;
+    // (one way out, at the end: see blend.wgsl)
+    return;
 }
 
 // Where a carried part's full floats go on OpenGL ES (see `rule_image`), each channel's bits.
@@ -132,10 +135,11 @@ fn cs_stamp_rule_carried_image(
 ) {
     let at = tile.xy * RULE_TILE + local.xy;
     let px = rule_pixel(at);
-    if (!rule_on_canvas(px)) {
-        return;
+    if (rule_on_canvas(px)) {
+        let laid = rule_carried_laid(px, at, tile.xy);
+        textureStore(rule_image, vec2<i32>(at), laid.halved);
+        textureStore(rule_carried_image, vec2<i32>(at), bitcast<vec4<u32>>(laid.paint));
     }
-    let laid = rule_carried_laid(px, at, tile.xy);
-    textureStore(rule_image, vec2<i32>(at), laid.halved);
-    textureStore(rule_carried_image, vec2<i32>(at), bitcast<vec4<u32>>(laid.paint));
+    // (one way out, at the end: see blend.wgsl)
+    return;
 }
