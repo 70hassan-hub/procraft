@@ -49,6 +49,10 @@ import io.github.artcraftandroid.procraft.core.TransformAction
 import io.github.artcraftandroid.procraft.core.TransformKind
 import io.github.artcraftandroid.procraft.core.TransformTouch
 import io.github.artcraftandroid.procraft.ui.PcIcons
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The adjustments in the phone's four groups, each with its name. */
 val ADJUSTMENT_GROUPS: List<List<Pair<Adjustment, String>>> = listOf(
@@ -72,9 +76,30 @@ fun adjustmentTap(onTextLayer: Boolean, rasterize: () -> Unit, begin: () -> Unit
 }
 
 /**
+ * Plugin [id]'s filter begun on the current layer, off the main thread (the core saves the artwork
+ * ahead of the first one in a session and compiles the filter): [opened] once its card can show;
+ * what stopped it, if anything, told.
+ */
+fun startPluginFilter(vm: PocketViewModel, session: CanvasSession, id: String, opened: () -> Unit) {
+    val dir = (vm.screen as? PocketScreen.Canvas)?.dir
+    vm.viewModelScope.launch {
+        val why = withContext(Dispatchers.IO) {
+            runCatching { session.pluginFilterStart(vm.plugins.plugins, id, dir) }.getOrElse { "The filter couldn't start." }
+        }
+        why?.let(vm::tell)
+        if (session.adjustmentShown().adjustment == Adjustment.PLUGIN) opened() else session.takeFailure()?.let(vm::tell)
+        vm.changed()
+    }
+}
+
+/** How often an open plugin filter is looked at: one that stopped is closed by the core, which says why. */
+const val PLUGIN_FILTER_LOOK_MS = 150L
+
+/**
  * Adjustments: the list in its grouped cards; a tap starts that adjustment on the current layer
  * (nothing, on an empty one; on a text layer, once it is rasterized: [adjustmentTap]) and shows its
- * bar or card at the bottom ([AdjustmentPanel]).
+ * bar or card at the bottom ([AdjustmentPanel]). While plugins offer filters or actions here, a
+ * group of them follows the app's own four ([adjustPluginRows]).
  */
 @Composable
 fun AdjustmentsSheet(vm: PocketViewModel, session: CanvasSession) {
@@ -105,8 +130,24 @@ fun AdjustmentsSheet(vm: PocketViewModel, session: CanvasSession) {
             }
         }
     }
+    // a plugin's filter that stopped was closed by the core: its card goes, and why is told
+    LaunchedEffect(open) {
+        if (open?.first != Adjustment.PLUGIN) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(PLUGIN_FILTER_LOOK_MS)
+            if (session.adjustmentShown().adjustment != null) continue
+            session.takeFailure()?.let(vm::tell)
+            ended = true
+            open = null
+            vm.open(null)
+            vm.changed()
+            break
+        }
+    }
     val adjusting = open
     if (adjusting == null) {
+        // read with the list, so the group follows a plugin turned on or off
+        val pluginRows = remember(vm.plugins.list) { adjustPluginRows(vm.plugins.plugins) }
         PocketSheet(detent, { detent = it }, { vm.open(null) }) {
             SheetHeader("Adjustments", titleX = PocketSize.AdjustmentsTitleX)
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -119,6 +160,23 @@ fun AdjustmentsSheet(vm: PocketViewModel, session: CanvasSession) {
                                         ended = false
                                         open = a
                                     }
+                                }
+                            })
+                        }
+                    }
+                }
+                if (pluginRows.isNotEmpty()) {
+                    RowGroup {
+                        for (row in pluginRows) {
+                            GroupRow(row.label, onClick = {
+                                when (row) {
+                                    is AdjustPluginRow.Filter -> adjustmentTap(vm.textLayerInUse(), { vm.rasterizeInUse() }) {
+                                        startPluginFilter(vm, session, row.id) {
+                                            ended = false
+                                            open = Adjustment.PLUGIN to row.label
+                                        }
+                                    }
+                                    is AdjustPluginRow.Action -> vm.runPluginAction(row.key)
                                 }
                             })
                         }

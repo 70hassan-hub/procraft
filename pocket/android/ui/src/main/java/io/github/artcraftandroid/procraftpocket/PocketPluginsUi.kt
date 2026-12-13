@@ -21,6 +21,7 @@ import io.github.artcraftandroid.procraft.core.PluginInfo
 import io.github.artcraftandroid.procraft.core.PluginPanel
 import io.github.artcraftandroid.procraft.core.PluginPlace
 import io.github.artcraftandroid.procraft.core.PluginSlider
+import io.github.artcraftandroid.procraft.core.Plugins
 
 /** The plugins' rows for [place] in an Actions tab: their actions, and their switches there, while they are on. */
 fun pluginRows(vm: PocketViewModel, place: PluginPlace): List<ActionRow> {
@@ -34,6 +35,54 @@ fun pluginRows(vm: PocketViewModel, place: PluginPlace): List<ActionRow> {
     return switches + actions
 }
 
+/** The plugins' actions shown at [place] (a layer's options, Layer Actions), while they are on, as menu rows that run them. */
+fun pluginMenuItems(vm: PocketViewModel, place: PluginPlace): List<MenuItem> =
+    runCatching { vm.plugins.plugins.actionsIn(place) }.getOrDefault(emptyList()).map { a -> MenuItem(a.label) { vm.runPluginAction(a.key) } }
+
+/** A row of the menu Layers' + opens once plugins add kinds of layer or filter layers. */
+sealed interface NewLayerRow {
+    val label: String
+
+    /** A layer of the app's own. */
+    data object Plain : NewLayerRow {
+        override val label = "Layer"
+    }
+
+    /** A layer of a plugin's kind [key]. */
+    data class Kind(val key: String, override val label: String) : NewLayerRow
+
+    /** A filter layer: which filter is picked next. */
+    data object Filter : NewLayerRow {
+        override val label = "Filter Layer"
+    }
+}
+
+/** What Layers' + offers: a layer, then each plugin kind, then Filter Layer while any filter can be one; none (+ adds a layer at once) while plugins add neither. */
+fun newLayerRows(p: Plugins): List<NewLayerRow> {
+    val kinds = runCatching { p.layerKinds() }.getOrDefault(emptyList())
+    val filters = runCatching { p.layerFilters() }.getOrDefault(emptyList())
+    if (kinds.isEmpty() && filters.isEmpty()) return emptyList()
+    return listOf(NewLayerRow.Plain) + kinds.map { NewLayerRow.Kind(it.key, it.label) } + listOfNotNull(NewLayerRow.Filter.takeIf { filters.isNotEmpty() })
+}
+
+/** The filter layers on offer, a section for each of their groups. */
+fun filterLayerSections(p: Plugins): List<List<Pair<String, String>>> =
+    runCatching { p.layerFilters() }.getOrDefault(emptyList()).groupBy { it.group }.values.map { g -> g.map { it.id to it.label } }
+
+/** A row of the plugins' group in Adjustments:a filter, by its plugin's id, or an action shown there, by its key. */
+sealed interface AdjustPluginRow {
+    val label: String
+
+    data class Filter(val id: String, override val label: String) : AdjustPluginRow
+
+    data class Action(val key: String, override val label: String) : AdjustPluginRow
+}
+
+/** The group Adjustments shows under its own four while plugins offer any: their filters, then their actions there. */
+fun adjustPluginRows(p: Plugins): List<AdjustPluginRow> =
+    runCatching { p.filters() }.getOrDefault(emptyList()).map { AdjustPluginRow.Filter(it.id, it.name) } +
+        runCatching { p.actionsIn(PluginPlace.ADJUSTMENTS) }.getOrDefault(emptyList()).map { AdjustPluginRow.Action(it.key, it.label) }
+
 /** Where a plugin slider's [value] sits along its track, 0..1. */
 fun sliderFraction(least: Float, most: Float, value: Float): Float = if (most > least) ((value - least) / (most - least)).coerceIn(0f, 1f) else 0f
 
@@ -43,7 +92,7 @@ fun sliderValueAt(least: Float, most: Float, step: Float, fraction: Float): Floa
     return if (step > 0f) (least + Math.round((v - least) / step) * step).coerceIn(least, most) else v
 }
 
-private fun sliderText(value: Float, step: Float): String = if (step >= 1f) Math.round(value).toString() else String.format(java.util.Locale.ROOT, "%.2f", value)
+internal fun sliderText(value: Float, step: Float): String = if (step >= 1f) Math.round(value).toString() else String.format(java.util.Locale.ROOT, "%.2f", value)
 
 /** Asks before Restricted mode goes off: plugins from outside the app then run. */
 private fun askRestrictedOff(vm: PocketViewModel) {

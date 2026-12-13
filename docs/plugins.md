@@ -93,17 +93,19 @@ one is on in the other, with its settings. What reaches each:
 | Folders (`artwork_saved`, `gallery_opened`, `video_exported`, `folder` controls) | yes | yes |
 | `reference_windows` | yes | no: one Reference window |
 | Colour panel (`picker`, `colour_triangle`, `colour_panel`, `floating_picker_only`, the Classic picker's menu) | yes | no |
-| Brush studio (`randomise_brush`, rows in the brush studio) and `stroke_sound` | yes | no |
+| Brush studio (`randomise_brush`, rows in the brush studio) and `stroke_sound` | yes | partly: Randomise beside Cancel; no plugin rows in the studio, no stroke sounds |
 | `brush_preview_colour`, `layer_label`, `inbetween` | yes | no |
 | `hide_notices`, `hide_undo_notice` | yes | no |
 | The tablet's layout and size (`floating_panels`, `pin_panels`, `panel_layout`, `interface_scale`, `interface_part_scale`, `keep_clear`, `slider_look`) | yes | no: Pocket has no such parts |
 | Keys (`key_shortcut`, `press` on controls and actions, `AppCommand.Key`) | yes | no: no hardware keys |
-| Brush engines | yes | partly: brushes draw and come in by Share or Open with; no import button in the library, no studio of the plugin's own |
-| Kinds of layer and filter layers | yes | partly: drawn and kept, but Layers + offers neither |
+| Brush engines | yes | partly: brushes draw, come in by the library's + › Import from Files, Share or Open with, and open their plugin's own studio; no plugin rows in the app's studio |
+| Kinds of layer and filter layers | yes | yes: Layers' + turns into a menu of them, without the kinds' badges yet |
 | Kinds of artwork | yes | no |
-| Filters | yes | no: not in Adjustments yet |
+| Filters | yes | yes: in Adjustments, a group under the app's own |
 | Actions: on the card and in the Canvas tab | yes | yes |
-| Actions: Adjustments, layer options, the Layers panel, frame options | yes | no |
+| Actions: Adjustments | yes | yes: in the filters' group |
+| Actions: layer options, the Layers panel | yes | yes: under a layer's options and in Layer Actions |
+| Actions: frame options | yes | no |
 | Actions at the pen (`pen`) | yes | no: no pen buttons |
 | The card: switches, sliders, choices, features | yes | yes |
 | The card: `file` and `texture` controls | yes | no |

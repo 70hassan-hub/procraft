@@ -30,28 +30,31 @@ import io.github.artcraftandroid.procraft.core.Plugins
 val POCKET_LACKS_HOOKS = listOf(
     "floating_panels", "pin_panels", "panel_layout", "key_shortcut",
     "interface_scale", "interface_part_scale", "keep_clear", "slider_look",
-    "picker", "colour_triangle", "colour_panel", "floating_picker_only", "randomise_brush", "stroke_sound",
+    "picker", "colour_triangle", "colour_panel", "floating_picker_only", "stroke_sound",
     "inbetween", "brush_preview_colour", "layer_label", "reference_windows", "hide_notices", "hide_undo_notice",
 )
 
 /**
  * The hooks that reach Pocket: those the core runs on the canvas once it goes by the plugins
  * (strokes, fills, picks, pastes, guides, the view, paper, gestures, the surround, saves), the
- * gallery's bring-in as it shows ([PocketPlugins.bringIn]) and time-lapse exports
- * ([PocketPlugins.videoExported]).
+ * gallery's bring-in as it shows ([PocketPlugins.bringIn]), time-lapse exports
+ * ([PocketPlugins.videoExported]) and the brush studio's Randomise ([studioRandomises]).
  */
 val POCKET_HOOKS = listOf(
     "position", "pick_layer", "paste_mask", "fill_mask", "fill_all_layers", "radial_segments", "opacity_together",
     "quickshape_curve", "stroke_kept", "layer_added", "gesture_lock", "view_look", "paper", "pressure",
     "surround_picture", "interface_colour", "stroke_fill", "view_dim_others", "view_smooth", "artwork_saved",
-    "gallery_opened", "video_exported",
+    "gallery_opened", "video_exported", "randomise_brush",
 )
 
-/** The places this interface shows no plugin action in: the phone has no pen buttons, and only Actions › Canvas lists plugins' rows so far. */
-val POCKET_LACKS_PLACES = listOf(PluginPlace.PEN, PluginPlace.ADJUSTMENTS, PluginPlace.LAYER, PluginPlace.LAYERS, PluginPlace.FRAME)
+/** Whether a plugin that is on sets brushes at random, so the brush studio shows Randomise; a plugin that fails to say counts as no. */
+fun studioRandomises(p: Plugins): Boolean = runCatching { p.randomisesBrushes() }.getOrDefault(false)
 
-/** The other parts of a plugin this interface has none of yet: filters, kinds of layer and of artwork, brush studio rows, menus, keys. */
-val POCKET_LACKS_PARTS = listOf("filters", "layer_kinds", "kinds", "brush_controls", "menu", "keys")
+/** The places this interface shows no plugin action in: the phone has no pen buttons, nor frames' options yet. */
+val POCKET_LACKS_PLACES = listOf(PluginPlace.PEN, PluginPlace.FRAME)
+
+/** The other parts of a plugin this interface has none of yet: kinds of artwork, brush studio rows, menus, keys (its filters show in Adjustments, its kinds of layer in Layers' +). */
+val POCKET_LACKS_PARTS = listOf("kinds", "brush_controls", "menu", "keys")
 
 /**
  * Pocket's side of the one plugin store both interfaces use ([plugins], its values kept in

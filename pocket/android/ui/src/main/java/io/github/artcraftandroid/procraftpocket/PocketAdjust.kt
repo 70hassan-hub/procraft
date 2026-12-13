@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.core.AdjustShown
 import io.github.artcraftandroid.procraft.core.Adjustment
+import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.CanvasSession
 import io.github.artcraftandroid.procraft.core.ChromaticKind
 import io.github.artcraftandroid.procraft.core.GlitchKind
@@ -331,6 +332,23 @@ fun adjustCard(a: Adjustment): AdjustCardShape? = when (a) {
     else -> null
 }
 
+/** A plugin filter's rows: a slider as tall as the app's own, a switch as Noise's Additive; a filter has no other control. */
+fun pluginFilterRows(controls: List<PluginControl>): List<Dp> = controls.mapNotNull {
+    when (it) {
+        is PluginControl.Slider -> GuideSize.RowPitch
+        is PluginControl.Switch -> AdjustSize.SwitchRow
+        else -> null
+    }
+}
+
+/** A plugin filter's card: its name alone at the top and its rows under it, placed as HSB's, as tall as they need. */
+fun pluginFilterCard(controls: List<PluginControl>): AdjustCardShape {
+    val hsb = adjustCard(Adjustment.HSB) ?: AdjustCardShape(308.5.dp, false, rowsTop = 70.8.dp)
+    val top = hsb.rowsTop ?: 70.8.dp
+    val foot = hsb.height - top - GuideSize.RowPitch * 3
+    return AdjustCardShape(top + pluginFilterRows(controls).fold(0.dp) { sum, h -> sum + h } + foot, false, rowsTop = top)
+}
+
 /** Those that open as the bar: the blurs, Sharpen and Clone have nothing more; the others pull up. */
 fun adjustStartsAsBar(a: Adjustment): Boolean = a in setOf(
     Adjustment.GAUSSIAN_BLUR, Adjustment.MOTION_BLUR, Adjustment.SHARPEN, Adjustment.CLONE,
@@ -451,7 +469,7 @@ fun AdjustmentPanel(vm: PocketViewModel, session: CanvasSession, kind: Adjustmen
     var modes by remember(kind) { mutableStateOf(false) }
     val k = cardColors()
     val a = adjustColors()
-    val title = if (kind == Adjustment.HSB) "HSB" else name
+    val title = if (kind == Adjustment.HSB) "HSB" else shown.plugin?.name ?: name
     // the bar pulls up into the card, and the card's grabber lets it back down
     val pull: ((Boolean) -> Unit)? = { up: Boolean -> tall = up }.takeIf { adjustPullsUp(kind) }
     // Chromatic Aberration's Perspective spreads from the canvas's middle: its puck sits there
@@ -488,7 +506,7 @@ fun AdjustmentPanel(vm: PocketViewModel, session: CanvasSession, kind: Adjustmen
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Pucks(shown, chroma, ring)
-        val card = adjustCard(kind)
+        val card = if (kind == Adjustment.PLUGIN) pluginFilterCard(shown.plugin?.controls.orEmpty()) else adjustCard(kind)
         // read here: the card's own box hides the screen's size from what it holds
         val screenHeight = maxHeight
         when {
@@ -782,6 +800,30 @@ private fun AdjustControls(
                 } else {
                     val v = shown.liquify.getOrElse(i - 1) { 0f }
                     AdjustSlider(listOf("Size", "Pressure", "Distortion", "Momentum")[i - 1], v, percentText(v), k, a) { x -> session.adjustmentLiquifyValue((i - 1).toUInt(), x); read() }
+                }
+            }
+        }
+        Adjustment.PLUGIN -> {
+            // the filter's sliders and switches as its file lists them, each going in as it changes
+            val controls = shown.plugin?.controls.orEmpty().filter { it is PluginControl.Slider || it is PluginControl.Switch }
+            RowsCard(rowsTop ?: 0.dp, f, k, pluginFilterRows(controls)) { i ->
+                when (val c = controls.getOrNull(i)) {
+                    is PluginControl.Slider -> {
+                        val s = c.control
+                        AdjustSlider(
+                            s.label, sliderFraction(s.least, s.most, s.value), sliderText(s.value, s.step), k, a,
+                            // a filter too slow to follow the finger redraws as it lets go
+                            onLet = { session.pluginFilterSlider(s.key, s.value, true) },
+                        ) { x -> session.pluginFilterSlider(s.key, sliderValueAt(s.least, s.most, s.step, x), false); read() }
+                    }
+                    is PluginControl.Switch -> {
+                        val s = c.control
+                        Text(s.label, Modifier.align(Alignment.CenterStart).padding(start = GuideSize.LabelX), color = k.ink, fontSize = 17.sp, maxLines = 1)
+                        Box(Modifier.align(Alignment.CenterEnd).padding(end = GuideSize.SwitchEnd)) {
+                            PocketSwitch(s.on) { session.pluginFilterSwitch(s.key, it); read() }
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }

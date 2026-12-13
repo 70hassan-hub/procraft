@@ -122,6 +122,14 @@ fun libraryMenu(showAll: () -> Unit, rename: () -> Unit, share: () -> Unit): Lis
     listOf(MenuItem("Show all libraries", PcIcons.MenuLibraries, act = showAll)),
 )
 
+/**
+ * The half sheet's "+" menu (glass, from its round button), as the tablet's libraries "+" has it:
+ * Create new library, then Import from Files (a brush, set or library file from the system's picker).
+ */
+fun librariesAddMenu(create: () -> Unit, import: () -> Unit): List<List<MenuItem>> = listOf(
+    listOf(MenuItem("Create new library", PcIcons.MenuNewLibrary, act = create), MenuItem("Import from Files", PcIcons.MenuFolder, act = import)),
+)
+
 /** A row dragged [dx] across let go: open (left past [opens]), closed (right past it), or as it was (null). */
 fun brushSwipeEnd(dx: Float, opens: Float): Boolean? = when {
     dx < -opens -> true

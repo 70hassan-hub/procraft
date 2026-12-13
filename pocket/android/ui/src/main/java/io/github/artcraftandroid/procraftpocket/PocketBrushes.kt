@@ -1,6 +1,8 @@
 package io.github.artcraftandroid.procraftpocket
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,10 +106,28 @@ fun ThumbnailImage.toImageBitmap(): ImageBitmap? {
 fun BrushLibrarySheet(vm: PocketViewModel, session: CanvasSession) {
     var detent by remember { mutableStateOf(Detent.Half) }
     val rev = vm.revision
+    // Import from Files: one file at a time, taken as brushes
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBrushFile(it) } }
+    val addAt = remember { AnchorBox() }
+    val density = LocalDensity.current
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     PocketSheet(detent, { detent = it }, { vm.open(null) }) {
         if (detent == Detent.Half) {
             val libraries = remember(rev) { session.brushLibraries() }
-            SheetHeader("Brush Libraries", titleX = PocketSize.LibrariesTitleX) { RoundButton(PcIcons.Add, "Add") { session.newBrushLibrary(); vm.changed() } }
+            SheetHeader("Brush Libraries", titleX = PocketSize.LibrariesTitleX) {
+                Box(Modifier.anchored(addAt, density)) {
+                    RoundButton(PcIcons.Add, "Add") {
+                        val at = addAt.at ?: return@RoundButton
+                        vm.menu = glassMenu(
+                            librariesAddMenu(
+                                create = { session.newBrushLibrary(); vm.changed() },
+                                import = { runCatching { files.launch(arrayOf("*/*")) } },
+                            ),
+                            at, screenHeight,
+                        )
+                    }
+                }
+            }
             val inUse = remember(rev) { session.currentBrush() }
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = LibraryCardSize.Inset),
@@ -434,7 +454,7 @@ private fun LibraryPage(vm: PocketViewModel, session: CanvasSession, rev: Int, s
                     if (swiped != null) {
                         swiped = null
                     } else {
-                        if (on) vm.open(Panel.Studio) else vm.selectBrush(b.set, b.index)
+                        if (on) vm.openStudio() else vm.selectBrush(b.set, b.index)
                         vm.changed()
                     }
                 }
@@ -803,6 +823,8 @@ fun BrushStudio(vm: PocketViewModel, session: CanvasSession) {
     // a dual brush: which of its parts the pages show
     val dual = remember { session.studioIsDual() }
     var second by remember { mutableStateOf(session.studioShowsSecond()) }
+    // a plugin's: Randomise beside Cancel, the brush's settings set at random
+    val randomises = remember { studioRandomises(vm.plugins.plugins) }
     DisposableEffect(Unit) { onDispose { if (!closed) session.studioEnd(true) } }
     val values = remember(tick) { POCKET_STUDIO_KEYS.zip(session.studioSettings(POCKET_STUDIO_KEYS)).toMap() }
     fun close(keep: Boolean) {
@@ -827,6 +849,14 @@ fun BrushStudio(vm: PocketViewModel, session: CanvasSession) {
         pad?.let { Image(it, name, Modifier.offset(PocketSize.StudioPaneX, top).size(maxWidth - PocketSize.StudioPaneX, PocketSize.StudioPaneTop - top - 8.dp), colorFilter = studioInk(c)) }
         Row(Modifier.align(Alignment.TopEnd).padding(top = top, end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             // Drawing Pad at 216 and Cancel at 268 (41 × 40 each), Done at 322 on a 390-pt screen
+            if (randomises) {
+                Box(
+                    Modifier.padding(top = 2.dp).height(40.dp).clip(CircleShape).background(c.capsule)
+                        .clickable { if (session.studioRandomise()) tick++ }.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Randomise", color = c.glyph, fontSize = 17.sp, maxLines = 1) }
+                Spacer(Modifier.width(9.dp))
+            }
             Row(
                 Modifier.padding(top = 2.dp).height(40.dp).clip(CircleShape).background(c.capsule).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically,

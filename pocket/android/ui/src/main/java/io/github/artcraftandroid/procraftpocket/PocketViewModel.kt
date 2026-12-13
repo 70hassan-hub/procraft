@@ -677,6 +677,15 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens [p], or closes it when it is open: one panel at a time. */
     fun toggle(p: Panel) = open(if (panel == p) null else p)
 
+    /** Opens the brush studio on the current brush: a brush a plugin's brush engine draws opens that plugin's own studio instead. */
+    fun openStudio() {
+        session?.brushStudioAction()?.let {
+            runPluginAction(it)
+            return
+        }
+        open(Panel.Studio)
+    }
+
     fun open(p: Panel?) {
         // text being edited is kept as another panel opens (Colours stays beside it: the letters chosen take its colour)
         if (p != null && textEndsFor(p)) text.end(true)
@@ -1817,6 +1826,19 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The brush library's Import from Files: the file at [uri] taken as brushes (a brush, set or
+     * library, ours or another app's), put to wait in the app's folder for them and joined to the
+     * open canvas's library at once ([addPendingBrushes]); told when it can't be copied.
+     */
+    fun importBrushFile(uri: android.net.Uri) {
+        val context: Application = getApplication()
+        viewModelScope.launch {
+            val kept = withContext(Dispatchers.IO) { copyIn(context, uri)?.let { f -> keepBrushFile(f, providedName(context, uri)) } }
+            if (kept == null) tell("This file could not be read.") else if (session != null) addPendingBrushes()
+        }
+    }
+
     /** The copy [f] of a brush file called [name] put to wait for a canvas: brushes, or none if it couldn't be (the copy let go). */
     private fun keepBrushFile(f: File, name: String?): FileKind? {
         val kept = runCatching { keepPendingBrushFile(pendingBrushDir, f, name ?: "Imported.brush") }.getOrDefault(false)
@@ -1857,6 +1879,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                         break
                     }
                     if (read != null) {
+                        // plugins' brush engines make theirs of the file too, as the Full interface's import has them
+                        withContext(Dispatchers.Default) { runCatching { s.makeEngineBrushes(read, null) }.onFailure { Log.e(TAG, "a plugin's brushes of a file", it) } }
                         val joined = withContext(Dispatchers.IO) { runCatching { s.addBrushesRead(read, 0u) != null }.getOrDefault(false) }
                         read.destroy()
                         if (joined) added = s else unread = true

@@ -62,6 +62,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.procraft.core.CanvasSession
 import io.github.artcraftandroid.procraft.core.LayerInfo
 import io.github.artcraftandroid.procraft.core.LayerType
+import io.github.artcraftandroid.procraft.core.PluginPlace
 import io.github.artcraftandroid.procraft.core.ShownRow
 import io.github.artcraftandroid.procraft.core.blendModes
 import io.github.artcraftandroid.procraft.core.rowHoldSeconds
@@ -222,6 +223,7 @@ fun LayersSheet(vm: PocketViewModel, session: CanvasSession) {
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val safeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val actionsAt = remember { AnchorBox() }
+    val addAt = remember { AnchorBox() }
     // where each row lies on the screen, for a drag to land by and a menu to open from
     val rowsAt = remember { mutableMapOf<ULong, AnchorBox>() }
     val hover = remember { Hover() }
@@ -234,7 +236,19 @@ fun LayersSheet(vm: PocketViewModel, session: CanvasSession) {
                     vm.menu = glassMenu(layerActions(vm, session, several, context), at, screenHeight)
                 }
             }
-            RoundButton(PcIcons.Add, "Add a Layer") { session.addLayer(); changed() }
+            // a layer at once; while plugins add kinds of layer or filter layers, a menu of them, as Layer Actions'
+            Box(Modifier.anchored(addAt, density)) {
+                RoundButton(PcIcons.Add, "Add a Layer") {
+                    val rows = newLayerRows(vm.plugins.plugins)
+                    val at = addAt.at
+                    if (rows.isEmpty() || at == null) {
+                        session.addLayer()
+                        changed()
+                    } else {
+                        vm.menu = glassMenu(listOf(rows.map { row -> MenuItem(row.label) { addLayerRow(vm, session, row, at, screenHeight) } }), at, screenHeight)
+                    }
+                }
+            }
         }
         val b = blend?.let { id -> layers.firstOrNull { it.id == id } }
         Column(Modifier.verticalScroll(rememberScrollState(), enabled = dragging == null).padding(start = PocketSize.LayerRowsX - PocketSize.SheetInset, end = 20.dp)) {
@@ -293,7 +307,9 @@ fun LayersSheet(vm: PocketViewModel, session: CanvasSession) {
                                 l.current && !several -> {
                                     val a = box.at ?: return@LayerLine
                                     val names = if (group) GROUP_OPTIONS else if (l.text) TEXT_LAYER_OPTIONS else LAYER_OPTIONS.map { it.first }
-                                    val (x, y) = plainMenuOrigin(LayerListSize.RowsX, a.centreY, names.size, screenHeight, safeTop)
+                                    // the plugins' actions for a layer follow its own options
+                                    val extra = if (group) emptyList() else pluginMenuItems(vm, PluginPlace.LAYER)
+                                    val (x, y) = plainMenuOrigin(LayerListSize.RowsX, a.centreY, names.size + extra.size, screenHeight, safeTop)
                                     val items = if (group) {
                                         listOf(
                                             MenuItem("Rename") { renaming = l.id },
@@ -323,7 +339,7 @@ fun LayersSheet(vm: PocketViewModel, session: CanvasSession) {
                                             MenuItem(name) { if (name == "Rename") renaming = l.id else { act(session, l); changed() } }
                                         }
                                     }
-                                    vm.menu = MenuShown(listOf(items), x, y, plain = true)
+                                    vm.menu = MenuShown(listOf(items + extra), x, y, plain = true)
                                 }
                                 else -> { session.selectLayer(l.id); changed() }
                             }
@@ -375,6 +391,20 @@ private class Hover {
     fun held(): ULong? = id?.takeIf { SystemClock.uptimeMillis() - since >= (rowHoldSeconds() * 1000f).toLong() }
 }
 
+/** A row of + 's menu picked: the layer added above the current one, or (Filter Layer) the filters to pick from, hanging from + too. */
+private fun addLayerRow(vm: PocketViewModel, session: CanvasSession, row: NewLayerRow, at: Anchor, screenHeight: Dp) {
+    when (row) {
+        NewLayerRow.Plain -> session.addLayer()
+        is NewLayerRow.Kind -> session.addPluginLayer(row.key)
+        NewLayerRow.Filter -> {
+            val sections = filterLayerSections(vm.plugins.plugins)
+            if (sections.isNotEmpty()) vm.menu = glassMenu(sections.map { s -> s.map { (id, label) -> MenuItem(label) { session.addFilterLayer(id); vm.changed() } } }, at, screenHeight)
+            return
+        }
+    }
+    vm.changed()
+}
+
 /** Layer Actions' rows: what each does to the chosen layers. */
 private fun layerActions(vm: PocketViewModel, session: CanvasSession, several: Boolean, context: Context): List<List<MenuItem>> {
     val current = session.layers().firstOrNull { it.current }
@@ -394,7 +424,8 @@ private fun layerActions(vm: PocketViewModel, session: CanvasSession, several: B
             done()
         },
     )
-    return layerActionNames(several).map { section -> section.map { acts.getValue(it) } }
+    // the plugins' actions for the Layers panel, a section of their own at the foot
+    return layerActionNames(several).map { section -> section.map { acts.getValue(it) } } + listOfNotNull(pluginMenuItems(vm, PluginPlace.LAYERS).takeIf { it.isNotEmpty() })
 }
 
 /** The chosen layers as PNG files, handed to the app the user picks. */
