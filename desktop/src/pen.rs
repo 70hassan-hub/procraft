@@ -430,6 +430,18 @@ pub fn watch(_window: &winit::window::Window, _wake: winit::event_loop::EventLoo
 #[cfg(not(any(windows, unix)))]
 pub fn watch(_window: &winit::window::Window, _wake: winit::event_loop::EventLoopProxy<()>) {}
 
+/// Starts a tablet driver's WinTab on `window` (Windows), once the window's first frame has shown:
+/// a driver that takes long to answer, or never does, then holds up a window that shows already,
+/// not one left blank (and the start's watch ends a start stuck in it, see
+/// [`crate::startup::watch_start`]). Elsewhere nothing.
+#[cfg(windows)]
+pub fn start_tablet(window: &winit::window::Window) {
+    system::start_tablet(window);
+}
+
+#[cfg(not(windows))]
+pub fn start_tablet(_window: &winit::window::Window) {}
+
 /// The window fills its screen (F11), or no longer does. On Windows the window's own procedure
 /// (which reads the pen) then lets it grow over the task bar too, as the system asks how big it may
 /// be.
@@ -933,8 +945,13 @@ mod system {
         let winit = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours as usize as isize) };
         WINIT.store(winit, Ordering::Relaxed);
         quiet_pen_gestures(hwnd);
-        // a tablet whose driver has Windows Ink off: its pen read through WinTab
-        super::wintab::open(hwnd);
+    }
+
+    /// A tablet whose driver has Windows Ink off: its pen read through WinTab, on `window`.
+    pub fn start_tablet(window: &winit::window::Window) {
+        let Ok(handle) = window.window_handle() else { return };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else { return };
+        super::wintab::open(HWND(handle.hwnd.get() as *mut core::ffi::c_void));
     }
 
     /// The system's own handling of a pen held still or tapped on `hwnd` turned off: no ring

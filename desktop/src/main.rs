@@ -636,6 +636,10 @@ impl ApplicationHandler for App {
             .with_window_icon(window_icon())
             .with_inner_size(LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(LogicalSize::new(640.0, 480.0))
+            // shown once the GPU can draw into it: the first start of a new build waits on the
+            // drivers' own first run for that (10 s for Direct3D 12 here, against 1 s after), and
+            // a window shown meanwhile stands blank, then "not responding"
+            .with_visible(false)
             // opened for a test (PROCRAFT_BACKGROUND set), it leaves the keyboard where it was
             .with_active(std::env::var_os("PROCRAFT_BACKGROUND").is_none());
         // on Linux the desktop's menus match the window to the app's entry (procraft.desktop)
@@ -657,7 +661,8 @@ impl ApplicationHandler for App {
         // the file dialogs open over it
         files::dialogs_over(&window);
         web_view::attach(&window);
-        // a pen's lean, which winit's touches leave out (on Wayland the whole pen)
+        // a pen's lean, which winit's touches leave out (on Wayland the whole pen); a tablet
+        // driver's WinTab once the window's first frame shows
         pen::watch(&window, self.wake.clone());
         // an X11 window manager may hold each touch back and hand it on whole
         input::set_whole_touches(is_x11(&window));
@@ -706,7 +711,9 @@ impl ApplicationHandler for App {
             .map(|m| m.size())
             .filter(|s| s.width > 0 && s.height > 0)
             .map_or(FALLBACK_CANVAS, |s| (s.width, s.height));
-        // the app opens on the gallery
+        // the app opens on the gallery, its window shown with its first frame to come at once
+        screen.window.set_visible(true);
+        log::info!("the window shown, {} ms after the app started", self.started.elapsed().as_millis());
         screen.window.request_redraw();
         self.screen = Some(screen);
     }
@@ -803,6 +810,12 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => {
                 self.frame();
                 self.show_pointer(event_loop);
+                // a tablet driver's WinTab once the window shows (see `pen::start_tablet`)
+                if startup::tablet_due()
+                    && let Some(screen) = &self.screen
+                {
+                    pen::start_tablet(&screen.window);
+                }
             }
             WindowEvent::DroppedFile(path) => {
                 self.dropped.push(path);

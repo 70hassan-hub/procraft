@@ -86,6 +86,19 @@ static LAST_ANSWER: AtomicU64 = AtomicU64::new(0);
 /// How often the start is logged while it isn't over, and for how long at most.
 const START_WATCH: Duration = Duration::from_secs(5);
 const START_WATCH_MOST: Duration = Duration::from_secs(10 * 60);
+/// How long the window's thread may go without answering the start's watch, before the window's
+/// first frame has shown or while a tablet driver's WinTab starts, before the start counts as stuck
+/// (see [`stuck_start`]): far past what it takes on a slow start (the window's thread sets up a
+/// backend in under 3 s; the canvases' pipelines, which take longer, are made on a thread of their
+/// own), well short of someone giving up on a blank window.
+const STUCK_START: Duration = Duration::from_secs(30);
+/// The exit code of a run ended stuck (see [`end_stuck`]).
+const STUCK_EXIT: i32 = 3;
+/// Whether a tablet driver's WinTab is still to start, or starting (Windows): the start's watch
+/// keeps watching until it has. And whether the window's thread was told to start it (see
+/// [`tablet_due`]).
+static TABLET_AHEAD: AtomicBool = AtomicBool::new(cfg!(windows));
+static TABLET_TOLD: AtomicBool = AtomicBool::new(false);
 /// When the app was started.
 static LAUNCHED: OnceLock<Instant> = OnceLock::new();
 /// The backend record was kept for another GPU than the one the app now draws with (see
@@ -561,12 +574,19 @@ fn since_launch() -> u64 {
 /// itself; with nothing, the app was ended).
 pub fn watch_start(wake: winit::event_loop::EventLoopProxy<()>) {
     let watch = std::thread::Builder::new().name("procraft-start-watch".to_owned()).spawn(move || {
-        let watching = Instant::now();
+        let (watching, mut told) = (Instant::now(), false);
         while watching.elapsed() < START_WATCH_MOST {
             let asked = since_launch();
             let _ = wake.send_event(());
             std::thread::sleep(START_WATCH);
-            let Some(awaited) = run_now().awaited() else { return };
+            let tablet = TABLET_AHEAD.load(Ordering::SeqCst);
+            let (awaited, stop) = {
+                let run = run_now();
+                (run.awaited(), run.stop(Gpu::backend_count(), ENDS_TOLD))
+            };
+            if awaited.is_none() && !tablet {
+                return;
+            }
             let now = since_launch();
             let (answer, frame) = (LAST_ANSWER.load(Ordering::Relaxed), LAST_FRAME.load(Ordering::Relaxed));
             let thread = if answer >= asked {
@@ -579,12 +599,87 @@ pub fn watch_start(wake: winit::event_loop::EventLoopProxy<()>) {
             } else {
                 format!("its last frame {} ms ago", now.saturating_sub(frame))
             };
-            log::info!("{} s after the app started, still {}; {thread}, {shown}", now / 1000, awaited.words());
+            let what = awaited.map_or_else(|| "starting the tablet driver's WinTab".to_owned(), Awaited::words);
+            log::info!("{} s after the app started, still {what}; {thread}, {shown}", now / 1000);
+            let silent = Duration::from_millis(now.saturating_sub(answer));
+            if let Some(stuck) = stuck_start(silent, frame != 0, WINTAB_STARTING.load(Ordering::SeqCst), stop)
+                && !std::mem::replace(&mut told, true)
+            {
+                unstick(stuck, silent);
+            }
         }
     });
     if let Err(e) = watch {
         log::warn!("the start's watch: {e}");
     }
+}
+
+/// What a start stuck in one place does (see [`stuck_start`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stuck {
+    /// In a tablet driver's WinTab: started again with WinTab off.
+    Tablet,
+    /// Before the window's first frame, on a backend: started again on the next, this many tried.
+    Backend(usize),
+    /// With no backend left to try: said in the log, and waited for.
+    Waiting,
+}
+
+/// What a start whose window's thread hasn't answered for `silent` is to do, the window's first
+/// frame shown or not (`shown`), a tablet driver's WinTab starting or not (`tablet`), the run's
+/// [`Run::stop`] being `stop`: nothing while that is under [`STUCK_START`], nor once the first frame
+/// has shown and no tablet driver is starting (the app is drawing; a long wait then is the app's
+/// own). Else what someone would do by ending it and starting it again, done for them: stuck in
+/// the tablet's driver, started again with its WinTab off; before the first frame, started again
+/// on the next backend, a backend that never shows tried no longer than one that crashes.
+fn stuck_start(silent: Duration, shown: bool, tablet: bool, stop: Stop) -> Option<Stuck> {
+    if silent < STUCK_START || (shown && !tablet) {
+        return None;
+    }
+    Some(match stop {
+        _ if tablet => Stuck::Tablet,
+        Stop::Again(tried) => Stuck::Backend(tried),
+        _ => Stuck::Waiting,
+    })
+}
+
+/// Does what `stuck` says, the window's thread having been silent for `silent`: the record kept
+/// as for a crash there (the next start leaves the tablet's WinTab off, or goes on to the next
+/// backend), the app started again and this run ended (not a test's window, see [`kept`]).
+fn unstick(stuck: Stuck, silent: Duration) {
+    let s = silent.as_secs();
+    let started = match stuck {
+        Stuck::Waiting => {
+            log::error!("the window's thread hasn't answered for {s} s, with no other graphics backend to try");
+            return;
+        }
+        Stuck::Tablet => {
+            log::error!(
+                "the tablet driver's WinTab hasn't answered for {s} s: the app starts again with WinTab off for this build (deleting {} tries it again)",
+                files::app_dir().join(WINTAB).display()
+            );
+            #[cfg(windows)]
+            keep_wintab("crashed");
+            kept() && spawn_again(None, false)
+        }
+        Stuck::Backend(tried) => {
+            log::error!(
+                "the window's first frame hasn't shown and its thread hasn't answered for {s} s: the app starts again on the next graphics backend"
+            );
+            kept() && start_on_next(tried)
+        }
+    };
+    if started {
+        end_stuck();
+    }
+}
+
+/// Ends this run at once, its window's thread stuck where it is (in a driver, which may hold what
+/// an orderly end would wait for).
+fn end_stuck() {
+    #[cfg(windows)]
+    native::end_now(STUCK_EXIT);
+    std::process::exit(STUCK_EXIT);
 }
 
 /// The window's thread has answered the start's watch (see [`watch_start`]).
@@ -642,8 +737,8 @@ pub fn gpu_ended() {
 /// the run before left.
 #[cfg(windows)]
 static WINTAB_ON: OnceLock<bool> = OnceLock::new();
-/// WinTab is being started now: a crash anywhere meanwhile is taken for its driver's.
-#[cfg(windows)]
+/// WinTab is being started now (Windows): a crash anywhere meanwhile is taken for its driver's, and
+/// a start stuck in it is ended (see [`stuck_start`]).
 static WINTAB_STARTING: AtomicBool = AtomicBool::new(false);
 
 /// A tablet driver's WinTab is about to be started: whether it is to be. Not if the run before
@@ -669,6 +764,8 @@ pub fn wintab_trying() -> bool {
     if on {
         WINTAB_STARTING.store(true, Ordering::SeqCst);
         keep_wintab("trying");
+    } else {
+        TABLET_AHEAD.store(false, Ordering::SeqCst);
     }
     on
 }
@@ -677,7 +774,15 @@ pub fn wintab_trying() -> bool {
 #[cfg(windows)]
 pub fn wintab_made() {
     WINTAB_STARTING.store(false, Ordering::SeqCst);
+    TABLET_AHEAD.store(false, Ordering::SeqCst);
     keep_wintab("made");
+}
+
+/// True once, after the window's first frame has shown, on Windows: the time to start a tablet
+/// driver's WinTab (see `pen::start_tablet`), so a driver slow to answer, or that never does, holds
+/// up a window that shows rather than a blank one.
+pub fn tablet_due() -> bool {
+    cfg!(windows) && LAST_FRAME.load(Ordering::SeqCst) != 0 && !TABLET_TOLD.swap(true, Ordering::SeqCst)
 }
 
 /// A crash in `file`: true if it was the tablet driver's (in its file while this run uses WinTab,
@@ -1239,6 +1344,14 @@ mod native {
         GetModuleHandleExW,
     };
     use windows::core::PCWSTR;
+
+    /// Ends the process at once with `code`, none of its threads let finish (see
+    /// [`super::end_stuck`]).
+    pub fn end_now(code: i32) {
+        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        // SAFETY: the process's own pseudo handle, always valid
+        let _ = unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
+    }
 
     /// What a filter returns: the process ends (as it would have), or the crash goes on to the
     /// system.
@@ -2322,5 +2435,79 @@ mod tests {
         assert!(text.starts_with("ProCraft stopped: it crashed in wintab32.dll (exception 0xC0000005).\n\n"), "{text}");
         assert!(text.contains("tablet's driver") && text.contains("Windows Ink"), "{text}");
         assert!(!text.contains("graphics backend"), "{text}");
+    }
+
+    /// The first start after an install, nothing kept (no backend record): its window's thread
+    /// stuck before the first frame, never answering. The start's watch, looking every
+    /// [`super::START_WATCH`], leaves it alone under [`super::STUCK_START`] and moves it on to the
+    /// next backend by the first look past it, as ending it and starting it again would; the
+    /// record it leaves starts the next run on that backend. Before, nothing ended such a start:
+    /// the window stayed blank until it was ended from the Task Manager.
+    #[test]
+    fn a_start_stuck_before_its_first_frame_moves_on_within_the_bound() {
+        use super::{START_WATCH, STUCK_START, Stuck, stuck_start};
+        use std::time::Duration;
+        let (mut run, start) = Run::after("", &[0, 1], true);
+        assert_eq!(start, 0);
+        run.try_backend(start);
+        run.made(start);
+        let mut moved = None;
+        let mut looked = Duration::ZERO;
+        while looked < Duration::from_secs(600) {
+            looked += START_WATCH;
+            match stuck_start(looked, false, false, run.stop(2, true)) {
+                None => assert!(looked < STUCK_START, "not moved on at {looked:?}"),
+                Some(stuck) => {
+                    assert!(looked >= STUCK_START, "moved on too soon, at {looked:?}");
+                    moved = Some((looked, stuck));
+                    break;
+                }
+            }
+        }
+        let (at, stuck) = moved.expect("a start stuck before its first frame is never moved on");
+        assert_eq!(stuck, Stuck::Backend(1));
+        assert!(at <= STUCK_START + START_WATCH, "moved on only at {at:?}");
+        assert!(STUCK_START <= Duration::from_secs(30), "a blank window for {STUCK_START:?} is too long");
+        // the next start (the same build) begins on the other backend
+        assert_eq!(next_start(&left(&run), &[0, 1], true), 1);
+    }
+
+    /// A slow start whose window answers (the canvases' pipelines take long on their own thread),
+    /// and a window that has shown, are never ended, however long they take; the last backend is
+    /// only waited for.
+    #[test]
+    fn a_slow_start_whose_window_answers_is_left_to_finish() {
+        use super::{STUCK_START, Stuck, stuck_start};
+        use std::time::Duration;
+        let ten_minutes = Duration::from_secs(600);
+        assert_eq!(stuck_start(Duration::from_secs(4), false, false, Stop::Again(1)), None);
+        assert_eq!(stuck_start(ten_minutes, true, false, Stop::Again(1)), None);
+        assert_eq!(stuck_start(STUCK_START, false, false, Stop::SayAllTried), Some(Stuck::Waiting));
+    }
+
+    /// A tablet's driver that never answers as its WinTab starts (after the window's first frame)
+    /// starts the app again with WinTab off for the build, past the bound; under it, it is waited
+    /// for.
+    #[test]
+    fn a_tablet_driver_stuck_in_wintab_is_left_off_after_the_bound() {
+        use super::{STUCK_START, Stuck, stuck_start};
+        use std::time::Duration;
+        let under = STUCK_START - Duration::from_secs(1);
+        assert_eq!(stuck_start(under, true, true, Stop::Say), None);
+        assert_eq!(stuck_start(STUCK_START, true, true, Stop::Say), Some(Stuck::Tablet));
+        let build = "0.0.9-beta+ab8255d5a";
+        assert!(wintab_off(&wintab_record("crashed", build), build));
+    }
+
+    /// WinTab isn't started before the window's first frame has shown, and then once (Windows
+    /// only): the first start after an install once stood blank in a tablet driver's WinTab.
+    #[test]
+    fn wintab_waits_for_the_first_frame() {
+        use super::{LAST_FRAME, tablet_due};
+        use std::sync::atomic::Ordering;
+        assert!(!tablet_due());
+        LAST_FRAME.store(1, Ordering::SeqCst);
+        assert_eq!(tablet_due(), cfg!(windows));
+        assert!(!tablet_due());
     }
 }
