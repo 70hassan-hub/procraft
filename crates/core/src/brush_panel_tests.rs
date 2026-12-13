@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use procraft_gpu::Gpu;
 
-use crate::tests::{READY, run_loop, sample};
+use crate::tests::{LoopRunning, READY, run_loop, sample};
 use crate::{CanvasSession, PenSample, PointerKind};
 
 /// The core's warnings and errors said on stderr, the first hundred (for the probes, run alone).
@@ -985,6 +985,10 @@ fn a_studio_setting_changed_never_shows_the_pad_half_drawn_and_a_stroke_begun_th
             sync();
             pad_await_drawn(&pad, "on a second picture made again");
             pad_paced(&pad, rate);
+            // and laid a share a frame, as it was: the looks below are timed by the frames (a
+            // stroke begun as it is laid share after share: see
+            // `a_studio_slider_dragged_shows_on_the_drawing_pad_as_it_moves`)
+            pad.shared.pad_sync.lock().unwrap().a_share_a_frame = true;
         }
         let (mut least, mut looks, mut slowest) = (f64::MAX, 0u32, Duration::ZERO);
         for key in ["spacing", "grain_scale"] {
@@ -1077,6 +1081,329 @@ fn a_studio_setting_changed_never_shows_the_pad_half_drawn_and_a_stroke_begun_th
     assert_eq!(now.kept, Some((5, 121)), "every stroke and every point of the last kept");
     assert!(now.shows > 200, "the stroke shows: {} pixels", now.shows);
     assert!(differ * 200 <= beside.len() / 4, "{differ} pixels differ from the pad drawn again in place");
+    assert_eq!(gpu.errors(), 0);
+    s.studio_end(false);
+}
+
+/// What a studio slider's steps showed on the drawing pad (see [`pad_live`]).
+struct PadLive {
+    /// One step: how soon the pad showed it, and how soon it was settled.
+    first: Duration,
+    settled: Duration,
+    /// Its renders and its thread's sleeps over that step.
+    shares: u64,
+    slept: Duration,
+    /// A drag of 120 steps 16 ms apart: how many times the pad showed a newer step meanwhile, the
+    /// longest it showed none (from the first step, between them, and to the last step), the
+    /// oldest a step was when it showed, and how soon after the last step it was settled.
+    updates: usize,
+    gap: Duration,
+    stale: Duration,
+    done: Duration,
+    /// A stroke on the pad at rest, and one begun 50 ms after a step: how soon each inked, the
+    /// longest a call of the second waited, and whether the pad was still being drawn again then.
+    idle_ink: Duration,
+    ink: Duration,
+    tried: Duration,
+    under_way: bool,
+    /// The longest a frame of the window waited for the GPU during the drag (see
+    /// [`frames_beside`]), and a read of the pad by the app's thread.
+    frame: Duration,
+    app: Duration,
+    /// How many frames (or gaps set for tests) the pad's thread slept between two shares of a
+    /// redraw, over all of the above (see `PadSync::frames_slept`).
+    frames_slept: u64,
+}
+
+impl PadLive {
+    fn told(&self) -> String {
+        format!(
+            "a step shown after {:.0} ms, settled after {:.0} ms ({} renders, {:.0} ms slept); a drag: {} updates, none \
+             for {:.0} ms at most, a step {:.0} ms old at most when shown, settled {:.0} ms after the last, the \
+             window's frames waiting {:.1} ms at most and the app's reads {:.0} ms; a stroke \
+             inked after {:.0} ms at rest and {:.0} ms begun meanwhile (the pad being drawn again: {}), its calls \
+             {:.0} ms at most; {} frames slept between shares in all",
+            ms(self.first),
+            ms(self.settled),
+            self.shares,
+            ms(self.slept),
+            self.updates,
+            ms(self.gap),
+            ms(self.stale),
+            ms(self.done),
+            ms(self.frame),
+            ms(self.app),
+            ms(self.idle_ink),
+            ms(self.ink),
+            self.under_way,
+            ms(self.tried),
+            self.frames_slept
+        )
+    }
+}
+
+/// The first of the library's brushes of a kind: `plain` (a round tip, no grain, one brush, dry),
+/// `textured` (a shape and a grain, one brush, dry), `dual` (two brushes, dry), `wet` (one brush
+/// that mixes wet) or `wet dual` (two, mixing wet).
+fn brush_of_kind(s: &CanvasSession, kind: &str) -> Option<(u32, u32, String)> {
+    let st = s.shared.lock();
+    st.library.iter().enumerate().find_map(|(set, brushes)| {
+        brushes.brushes.iter().enumerate().find_map(|(index, b)| {
+            let wet = b.mixes_wet() || b.secondary.as_ref().is_some_and(|second| second.mixes_wet());
+            let dual = b.secondary.is_some();
+            let grain = b.grain.image.is_some() || b.grain.source.is_some();
+            let shaped = b.shape.image.is_some() || b.shape.source.is_some();
+            let fits = match kind {
+                "plain" => !wet && !dual && !grain && !shaped,
+                "textured" => !wet && !dual && grain && shaped,
+                "dual" => !wet && dual,
+                "wet dual" => wet && dual,
+                _ => wet && !dual,
+            };
+            fits.then(|| (set as u32, index as u32, b.name.clone()))
+        })
+    })
+}
+
+/// A drawing pad (`pw` × `ph`) for `s`'s studio brush, its render loop drawing as the app's, with
+/// six strokes across its top three bands, drawn again once so that it has its second picture.
+fn pad_with_strokes(gpu: &Gpu, s: &Arc<CanvasSession>, pw: u32, ph: u32) -> (Arc<CanvasSession>, LoopRunning) {
+    let pad = CanvasSession::new(pw, ph);
+    pad.use_gpu(gpu.clone());
+    pad.show_in(pw, ph);
+    pad.set_refresh_rate(60.0);
+    pad.keep_strokes();
+    let running = run_loop(&pad, READY);
+    let sync = || Arc::clone(&pad).sync_pad(Arc::clone(s), 0.0, 0.0, 0.0);
+    sync();
+    pad_await_drawn(&pad, "as it opens");
+    for y in &PAD_BANDS[..3] {
+        for dy in [-0.03, 0.03] {
+            pad_stroke(&pad, pw as f32, ph as f32, y + dy);
+        }
+    }
+    pad_await_drawn(&pad, "after its strokes");
+    sync();
+    pad_await_drawn(&pad, "on its second picture");
+    (pad, running)
+}
+
+/// `s`'s studio slider `key` stepped once, then dragged, `pad` (see [`pad_with_strokes`]) asked
+/// to draw again at each step as the app asks; then a stroke on it at rest, and one begun 50 ms
+/// after a step: what it showed (see [`PadLive`]); the window's frames sent beside the drag on
+/// `gpu`, and the app's thread reading the pad.
+fn pad_live(gpu: &Gpu, s: &Arc<CanvasSession>, pad: &Arc<CanvasSession>, key: &str) -> PadLive {
+    let (w, h) = {
+        let st = pad.shared.lock();
+        (st.doc.width() as f32, st.doc.height() as f32)
+    };
+    let sync = || Arc::clone(pad).sync_pad(Arc::clone(s), 0.0, 0.0, 0.0);
+    let shown = || pad.shared.pad_sync.lock().unwrap().shown;
+    let asks = || pad.shared.pad_sync.lock().unwrap().asks;
+    let counters = || {
+        let sync = pad.shared.pad_sync.lock().unwrap();
+        (sync.shares, sync.slept)
+    };
+    let frames_slept = || pad.shared.pad_sync.lock().unwrap().frames_slept;
+    let frames_slept_before = frames_slept();
+    let start = s.studio_settings(vec![key.to_owned()])[0];
+    let set = |v: f32| s.set_studio_setting(key.to_owned(), v.clamp(0.0, 1.0));
+    // one step
+    let (shares, slept) = counters();
+    set(if start > 0.5 { start - 0.1 } else { start + 0.1 });
+    let changed = Instant::now();
+    sync();
+    let ask = asks();
+    while shown().is_none_or(|(a, _)| a < ask) {
+        assert!(changed.elapsed() < Duration::from_secs(120), "the pad never showed the step");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let first = changed.elapsed();
+    pad_await_drawn(pad, "after a step");
+    let settled = changed.elapsed();
+    let (shares, slept) = (counters().0 - shares, counters().1 - slept);
+    // a drag
+    let base = asks();
+    let watching = AtomicBool::new(true);
+    let mut asked_at = Vec::new();
+    let app = AppThread::start(pad, Instant::now());
+    let mut drag = None;
+    let (frame, _) = frames_beside(gpu, || {
+        drag = Some(std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                let (mut seen, mut last) = (Vec::new(), shown());
+                while watching.load(Ordering::Acquire) {
+                    let now = shown();
+                    if now != last {
+                        seen.extend(now);
+                        last = now;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                seen
+            });
+            let began = Instant::now();
+            for k in 0..120 {
+                set(start + 0.3 * (k as f32 / 12.0).sin());
+                asked_at.push(Instant::now());
+                sync();
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            let last_step = Instant::now();
+            pad_await_drawn(pad, "after a drag");
+            let done = last_step.elapsed();
+            watching.store(false, Ordering::Release);
+            (watcher.join().unwrap(), began, last_step, done)
+        }));
+    });
+    let (app, _) = app.stop();
+    let (seen, began, last_step, done) = drag.expect("the drag");
+    let during: Vec<(u64, Instant)> = seen.into_iter().filter(|(_, at)| *at <= last_step).collect();
+    let times: Vec<Instant> =
+        std::iter::once(began).chain(during.iter().map(|(_, at)| *at)).chain(std::iter::once(last_step)).collect();
+    let gap = times.windows(2).map(|t| t[1].saturating_duration_since(t[0])).max().unwrap_or_default();
+    let stale = during
+        .iter()
+        .filter_map(|(a, at)| Some(at.saturating_duration_since(*asked_at.get(a.checked_sub(base + 1)? as usize)?)))
+        .max()
+        .unwrap_or_default();
+    // strokes: at rest, and begun 50 ms after a step
+    let (_, _, idle_ink) = pad_stroke_watched(pad, w, h, 3);
+    pad_await_drawn(pad, "after a stroke at rest");
+    set(start);
+    sync();
+    std::thread::sleep(Duration::from_millis(50));
+    let under_way = !pad_drawn(pad);
+    let (tried, _, ink) = pad_stroke_watched(pad, w, h, 4);
+    pad_await_drawn(pad, "after a stroke begun meanwhile");
+    PadLive {
+        first,
+        settled,
+        shares,
+        slept,
+        updates: during.len(),
+        gap,
+        stale,
+        done,
+        idle_ink,
+        ink,
+        tried,
+        under_way,
+        frame,
+        app,
+        frames_slept: frames_slept() - frames_slept_before,
+    }
+}
+
+/// #562 probe: for a plain round brush, a textured one, a dual one, a wet one and a wet dual one,
+/// the brush studio open on it, a tablet-sized drawing pad (1000 × 1100) with six strokes of it,
+/// and its Spacing stepped and dragged (see [`pad_live`]), its second picture laid a share a frame
+/// (as it was) and as it is now; on OpenGL (`WGPU_BACKEND=gl`) the wet dual one's
+/// also with its shares other gaps apart. Printed: what each showed.
+#[test]
+#[ignore]
+fn pad_live_probe() {
+    let Ok(gpu) = Gpu::headless() else { return eprintln!("skipped: no GPU") };
+    gpu.prepare_canvases();
+    let info = gpu.adapter.get_info();
+    println!("{} ({:?})", info.name, info.backend);
+    for kind in ["plain", "textured", "dual", "wet", "wet dual"] {
+        let s = CanvasSession::new(256, 256);
+        s.use_gpu(gpu.clone());
+        s.show_in(256, 256);
+        let Some((set, index, name)) = brush_of_kind(&s, kind) else {
+            println!("{kind}: no such brush");
+            continue;
+        };
+        assert!(s.select_brush(set, index));
+        s.studio_begin();
+        let mut ways = vec![("a share a frame (as it was)", true, None), ("now", false, None)];
+        if gpu.is_gl() && kind == "wet dual" {
+            for (way, gap) in [("no gap", 0), ("2 ms apart", 2), ("8 ms apart", 8), ("17 ms apart", 17)] {
+                ways.push((way, false, Some(Duration::from_millis(gap))));
+            }
+        }
+        for (way, a_frame, gap) in ways {
+            let (pad, running) = pad_with_strokes(&gpu, &s, 1000, 1100);
+            {
+                let mut sync = pad.shared.pad_sync.lock().unwrap();
+                sync.a_share_a_frame = a_frame;
+                sync.gap = gap;
+            }
+            let live = pad_live(&gpu, &s, &pad, "spacing");
+            drop(running);
+            println!("{kind} ({name}), {way}: {}", live.told());
+        }
+        s.studio_end(false);
+        assert_eq!(gpu.errors(), 0);
+    }
+}
+
+/// How soon a step of a studio slider shows on the drawing pad (see the test below), and how soon
+/// after a drag the pad is settled: bounds against a big slip only, the fault itself held to by
+/// how the redraw is laid. On this PC (Vulkan, a wet dual brush, alone), with the shares laid one
+/// after another, a step showed after 338 to 502 ms, a two-second drag showed 11 to 26 newer steps
+/// while it went on, and the pad was settled 0.47 to 1.3 s after its last step, its thread never
+/// sleeping a frame between two shares; laid a share a frame, as it was, 0.5 to 3.0 s, 0 to 8
+/// steps and 1.1 to 1.7 s, 167 to 206 frames slept: at times too near to time the two apart.
+const PAD_LIVE_FIRST_MOST: Duration = Duration::from_millis(2000);
+const PAD_LIVE_DONE_MOST: Duration = Duration::from_millis(3000);
+
+/// Set (to anything), the test below lays the pad a share a frame, as it was, where it holds it to
+/// now: for checking that it sees the fault, which it must then fail.
+const PAD_LIVE_AS_IT_WAS: &str = "PROCRAFT_PAD_LIVE_AS_IT_WAS";
+
+/// #562: the drawing pad "does not update in real time". Strokes of a wet dual brush (the
+/// heaviest kind) on a tablet-sized pad, its render loop drawing as the app's; Spacing stepped
+/// once, then dragged for two seconds as the app drags it, the pad asked to draw again at each
+/// step; then a stroke on it at rest and one begun 50 ms after a step. Its redraws lay their
+/// shares one after another, never sleeping a frame between two: a share a frame, each waited for
+/// by its end, the GPU stood idle most of a redraw, and the pad took seconds to show a step and
+/// showed a drag only when it was over. As guards, the pad shows a step within
+/// [`PAD_LIVE_FIRST_MOST`], shows a newer step while the slider is still dragged and is settled
+/// within [`PAD_LIVE_DONE_MOST`] of the drag's last step; no frame of the window waits past
+/// [`PAD_FRAME_WAIT_MOST`] for the GPU meanwhile; a stroke begun as it is drawn again inks no more
+/// than [`PAD_INK_FRAMES`] frames later than one at rest and no call of it waits past
+/// [`PAD_WAIT_MOST`]. On OpenGL the pad is still laid a share a frame, so there it is only
+/// printed. Printed: the same laid a share a frame, as it was, beside it.
+#[test]
+fn a_studio_slider_dragged_shows_on_the_drawing_pad_as_it_moves() {
+    let Ok(gpu) = Gpu::headless() else { return eprintln!("skipped: no GPU") };
+    let s = CanvasSession::new(256, 256);
+    s.use_gpu(gpu.clone());
+    s.show_in(256, 256);
+    let Some((set, index)) = named(&s, "Shorewalker") else { return eprintln!("skipped: the stock brushes changed") };
+    assert!(s.select_brush(set, index));
+    s.studio_begin();
+    let live = |a_frame: bool| {
+        let (pad, running) = pad_with_strokes(&gpu, &s, 1000, 1100);
+        pad.shared.pad_sync.lock().unwrap().a_share_a_frame = a_frame;
+        let live = pad_live(&gpu, &s, &pad, "spacing");
+        drop(running);
+        live
+    };
+    let (was, now) = (live(true), live(std::env::var_os(PAD_LIVE_AS_IT_WAS).is_some()));
+    println!("a share a frame (as it was): {}\n now: {}", was.told(), now.told());
+    if gpu.is_gl() {
+        assert_eq!(gpu.errors(), 0);
+        return s.studio_end(false);
+    }
+    assert_eq!(
+        now.frames_slept, 0,
+        "the pad's redraws slept {} frames between their shares ({} laid a share a frame, as it was)",
+        now.frames_slept, was.frames_slept
+    );
+    assert!(now.first <= PAD_LIVE_FIRST_MOST, "a step showed after {:?}", now.first);
+    assert!(now.updates >= 1, "a drag showed nothing while it went on ({} a share a frame, as it was)", was.updates);
+    assert!(now.done <= PAD_LIVE_DONE_MOST, "settled {:?} after the drag", now.done);
+    assert!(now.frame <= PAD_FRAME_WAIT_MOST, "a frame waited {:?} for the GPU behind the pad", now.frame);
+    assert!(
+        now.ink <= now.idle_ink + PAD_FRAME * PAD_INK_FRAMES,
+        "a stroke begun meanwhile inked after {:?} ({:?} at rest)",
+        now.ink,
+        now.idle_ink
+    );
+    assert!(now.tried <= PAD_WAIT_MOST, "a stroke on the pad waited {:?}", now.tried);
     assert_eq!(gpu.errors(), 0);
     s.studio_end(false);
 }
