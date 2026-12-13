@@ -78,6 +78,66 @@ there brought into the gallery. Its version 1 named the folder on a hook for eac
 is version 2 now and does that work itself through the app's generic methods (see
 [`plugins/v2.md`](plugins/v2.md)), going on from what version 1 noted of the folder.
 
+## Full and Pocket
+
+The app has two interfaces, switched in Prefs › Interface: **Full** (tablets; the desktop and iPad
+apps are Full too) and **Pocket** (phones). Both use the one plugin store, so a plugin turned on in
+one is on in the other, with its settings. What reaches each:
+
+| Door | Full | Pocket |
+|---|---|---|
+| Hooks on strokes and touches (`position`, `pressure`, `quickshape_curve`, `stroke_fill`, `stroke_kept`, `gesture_lock`) | yes | yes |
+| Hooks on fills, picks, pastes and layers (`fill_mask`, `fill_all_layers`, `pick_layer`, `paste_mask`, `opacity_together`, `layer_added`) | yes | yes |
+| Hooks on the guide and the view (`radial_segments`, `view_look`, `view_dim_others`, `view_smooth`, `paper`, `surround_picture`) | yes | yes |
+| `interface_colour` | yes | partly: the canvas surround, not the accent |
+| Folders (`artwork_saved`, `gallery_opened`, `video_exported`, `folder` controls) | yes | yes |
+| `reference_windows` | yes | no: one Reference window |
+| Colour panel (`picker`, `colour_triangle`, `colour_panel`, `floating_picker_only`, the Classic picker's menu) | yes | no |
+| Brush studio (`randomise_brush`, rows in the brush studio) and `stroke_sound` | yes | no |
+| `brush_preview_colour`, `layer_label`, `inbetween` | yes | no |
+| `hide_notices`, `hide_undo_notice` | yes | no |
+| The tablet's layout and size (`floating_panels`, `pin_panels`, `panel_layout`, `interface_scale`, `interface_part_scale`, `keep_clear`, `slider_look`) | yes | no: Pocket has no such parts |
+| Keys (`key_shortcut`, `press` on controls and actions, `AppCommand.Key`) | yes | no: no hardware keys |
+| Brush engines | yes | partly: brushes draw and come in by Share or Open with; no import button in the library, no studio of the plugin's own |
+| Kinds of layer and filter layers | yes | partly: drawn and kept, but Layers + offers neither |
+| Kinds of artwork | yes | no |
+| Filters | yes | no: not in Adjustments yet |
+| Actions: on the card and in the Canvas tab | yes | yes |
+| Actions: Adjustments, layer options, the Layers panel, frame options | yes | no |
+| Actions at the pen (`pen`) | yes | no: no pen buttons |
+| The card: switches, sliders, choices, features | yes | yes |
+| The card: `file` and `texture` controls | yes | no |
+| Panels of rows | yes | partly: text, sliders, switches, choices and buttons; rows of colours, brushes and keys show only their label; `control` rows don't show |
+| Rings, drawn panels and web panels | yes | no |
+| Version 2: doors, values held, events, commands | yes | yes, but of the app's commands Pocket runs only QuickMenu's |
+| Version 2: `files.pick_folder`, `files.pick`, timers, storage, network | yes | yes |
+| Exports of its own (`session.pluginExports`) | yes | no |
+| `app.interface` (see [`plugins/v2.md`](plugins/v2.md#interface)) | `"full"` | `"pocket"` |
+
+### Will my plugin work in Pocket?
+
+Its card on Pocket's Plugins page says. "Works in Pocket." means every hook, place and part it uses
+reaches Pocket. Otherwise it names what doesn't: "Some of it needs the Full interface: brush
+sounds." when the rest works, "Needs the Full interface: keyboard shortcuts." when nothing does.
+The card goes by the plugin's manifest: its `hooks`, the places of its `actions` (its card always
+counts as there), and its filters, kinds of layer and artwork, rows in the brush studio, menu and
+keys. A version 2 plugin adds most of that as it runs, so its card goes by `interfaces` alone (below)
+and the parts its manifest's card lists. A version 2 plugin can ask `app.interface` and change what it
+shows.
+
+A manifest (version 1's `craft-extension.json` or version 2's `manifest.json`) may say which
+interfaces the plugin is made for:
+
+```json
+"interfaces": ["full", "pocket"]
+```
+
+Left out, the card goes by what the plugin uses. An interface left out of the list makes its card
+say "Made for the Full interface." (or Pocket), whatever the plugin uses; the plugin still runs
+there if someone turns it on. A listed interface is judged by what the plugin uses, as without the
+list. Names the app doesn't know are passed over, so a later interface's name doesn't stop older
+apps reading the manifest.
+
 ## What you write
 
 A folder under `plugins/` holding a `craft-extension.json`, and for each thing it holds:

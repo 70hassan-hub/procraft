@@ -212,6 +212,10 @@ pub(crate) fn call(state: &mut HostState, method: &str, args: Value) -> Answer {
                 "document_extensions": crate::folders::BROUGHT_EXTENSIONS,
             }))
         }
+        // the interface showing: a host without one of its own (the desktop's, the iPad's) is full
+        "app.interface" => Ok(json!(
+            state.shared.plugins.upgrade().map_or(crate::plugins::PluginInterface::Full, |p| p.interface()).name()
+        )),
         "app.values" => {
             let registry = state.shared.registry();
             let values: Vec<Value> =
@@ -1321,6 +1325,22 @@ pub(crate) fn fetched(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugin_is_told_which_interface_shows_full_until_the_app_says_pocket() {
+        use crate::plugins::{PluginInterface, Plugins};
+        // no app around it (the desktop's and the iPad's hosts say nothing): full
+        assert_eq!(call(&mut crate::plugin_host::tests::state(), "app.interface", Value::Null).unwrap(), json!("full"));
+        let plugins = Plugins::new();
+        let shared =
+            crate::plugin_host::HostShared::new("jane.test".into(), "1.0.0".into(), None, Arc::downgrade(&plugins));
+        let mut state = crate::plugin_host::tests::state_of(shared);
+        assert_eq!(call(&mut state, "app.interface", Value::Null).unwrap(), json!("full"));
+        plugins.set_interface(PluginInterface::Pocket);
+        assert_eq!(call(&mut state, "app.interface", Value::Null).unwrap(), json!("pocket"));
+        plugins.set_interface(PluginInterface::Full);
+        assert_eq!(call(&mut state, "app.interface", json!({})).unwrap(), json!("full"));
+    }
 
     #[test]
     fn base64_goes_there_and_back() {

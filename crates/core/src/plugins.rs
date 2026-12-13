@@ -18,8 +18,6 @@ use crate::plugin_run::{Hook, Running, Stop};
 
 #[cfg(test)]
 mod doors_tests;
-#[cfg(test)]
-mod reach_tests;
 mod drawn;
 #[cfg(test)]
 mod import_path_tests;
@@ -27,6 +25,8 @@ mod import_path_tests;
 mod migrate_tests;
 #[cfg(test)]
 mod moved_tests;
+#[cfg(test)]
+mod reach_tests;
 mod v2;
 #[cfg(test)]
 mod v2_tests;
@@ -250,6 +250,19 @@ impl PluginPlace {
             "pen" => Some(PluginPlace::Pen),
             "layers" => Some(PluginPlace::Layers),
             _ => None,
+        }
+    }
+
+    /// Its name, as a manifest gives it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            PluginPlace::Card => "card",
+            PluginPlace::Adjustments => "adjustments",
+            PluginPlace::Layer => "layer",
+            PluginPlace::Frame => "frame",
+            PluginPlace::Canvas => "canvas",
+            PluginPlace::Pen => "pen",
+            PluginPlace::Layers => "layers",
         }
     }
 }
@@ -1116,6 +1129,9 @@ pub struct Plugins {
     /// for, so a plugin is on as soon as it is turned on).
     #[cfg(test)]
     aside: std::sync::atomic::AtomicBool,
+    /// The interface showing, as the app last said ([`Plugins::set_interface`]): what `app.interface`
+    /// answers a plugin.
+    interface: Mutex<PluginInterface>,
 }
 
 /// A plugin's panel open: whose, what it shows, and the copy of its code its touches go to (under a
@@ -1183,6 +1199,12 @@ impl Plugins {
 
     fn kept_in(store: Option<PathBuf>) -> Arc<Plugins> {
         Plugins::kept_shipping(store, Shipped::default())
+    }
+
+    /// The interface showing, as the app last said ([`Plugins::set_interface`]; the full one until
+    /// it says): what `app.interface` answers.
+    pub(crate) fn interface(&self) -> PluginInterface {
+        *self.interface.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Every file kept in `store` that holds up, for an app that comes with the files `shipped`
@@ -1264,6 +1286,7 @@ impl Plugins {
             timer_scale: Mutex::new(1.0),
             #[cfg(test)]
             aside: std::sync::atomic::AtomicBool::new(false),
+            interface: Mutex::new(PluginInterface::Full),
         });
         {
             let mut list = plugins.listed();
@@ -2206,18 +2229,91 @@ pub enum PluginReach {
     Nothing,
 }
 
-/// The rule `Plugins::reach` goes by, on a plugin's `hooks` and its actions' `places`.
-fn plugin_reach(hooks: &[Hook], lacking: &[Hook], places: &[PluginPlace], lacks_places: &[PluginPlace]) -> PluginReach {
-    let lacked = hooks.iter().filter(|h| lacking.contains(h)).count();
-    if hooks.is_empty() {
-        let placed_nowhere = !places.is_empty() && places.iter().all(|p| lacks_places.contains(p));
-        return if placed_nowhere { PluginReach::Nothing } else { PluginReach::All };
+/// One of the app's interfaces: the tablet's (and the desktop's and the iPad's), or the phone's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PluginInterface {
+    Full,
+    Pocket,
+}
+
+impl PluginInterface {
+    /// The interface a manifest's `interfaces` names; none for a name this app doesn't have.
+    pub(crate) fn named(name: &str) -> Option<PluginInterface> {
+        match name {
+            "full" => Some(PluginInterface::Full),
+            "pocket" => Some(PluginInterface::Pocket),
+            _ => None,
+        }
     }
-    match lacked {
-        0 => PluginReach::All,
-        n if n == hooks.len() => PluginReach::Nothing,
-        _ => PluginReach::Part,
+
+    /// Its name, as a manifest and `app.interface` give it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            PluginInterface::Full => "full",
+            PluginInterface::Pocket => "pocket",
+        }
     }
+}
+
+/// How much of a plugin an interface has (`Plugins::reach`), and what of it that interface lacks.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PluginFit {
+    pub reach: PluginReach,
+    /// The parts it uses that the interface lacks, each once, in its manifest's order: hooks as
+    /// manifests name them (`key_shortcut`), then its actions' places (`pen`), then the other
+    /// parts the interface was said to lack (`filters`).
+    pub lacking: Vec<String>,
+    /// The interfaces its manifest's `interfaces` names; empty when it names none.
+    pub made_for: Vec<PluginInterface>,
+}
+
+/// The parts beyond hooks and places a plugin's manifest may use, by the name an interface lacking
+/// one passes `Plugins::reach`: filters, kinds of layer, kinds of artwork, rows in the brush studio,
+/// a menu of its own, and keys for its controls or actions.
+fn parts_of(m: &plugin_file::Manifest) -> Vec<&'static str> {
+    let keys = m.shape.presses.iter().chain(&m.shape.action_presses).any(Option::is_some);
+    [
+        ("filters", !m.shape.filters.is_empty()),
+        ("layer_kinds", !m.layer_kinds.is_empty()),
+        ("kinds", !m.kinds.is_empty()),
+        ("brush_controls", !m.brush_controls.is_empty()),
+        ("menu", m.shape.menu.is_some()),
+        ("keys", keys),
+    ]
+    .into_iter()
+    .filter_map(|(name, used)| used.then_some(name))
+    .collect()
+}
+
+/// The rule `Plugins::reach` goes by: its parts are its manifest's `hooks`, the places other than
+/// its card its actions show in, and its other `parts`; none of them lacking, all; every one, none;
+/// else some. Made for other interfaces only, none whatever its parts.
+fn plugin_fit(
+    used: (&[Hook], &[PluginPlace], &[&str]),
+    lacks: (&[Hook], &[PluginPlace], &[String]),
+    made_for: Vec<PluginInterface>,
+    here: PluginInterface,
+) -> PluginFit {
+    let (hooks, places, parts) = used;
+    let mut doors: Vec<(String, bool)> = hooks.iter().map(|h| (h.name().to_owned(), lacks.0.contains(h))).collect();
+    for place in places.iter().filter(|p| **p != PluginPlace::Card) {
+        let name = place.name().to_owned();
+        if !doors.iter().any(|(n, _)| *n == name) {
+            doors.push((name, lacks.1.contains(place)));
+        }
+    }
+    doors.extend(parts.iter().map(|p| ((*p).to_owned(), lacks.2.iter().any(|l| l == p))));
+    let lacking: Vec<String> = doors.iter().filter(|(_, lacked)| *lacked).map(|(n, _)| n.clone()).collect();
+    let reach = if !made_for.is_empty() && !made_for.contains(&here) {
+        PluginReach::Nothing
+    } else {
+        match lacking.len() {
+            0 => PluginReach::All,
+            n if n == doors.len() => PluginReach::Nothing,
+            _ => PluginReach::Part,
+        }
+    };
+    PluginFit { reach, lacking, made_for }
 }
 
 #[uniffi::export]
@@ -2252,25 +2348,48 @@ impl Plugins {
         shown
     }
 
-    /// How much of plugin `id` an interface has that lacks the hooks named `lacks_hooks` (as
-    /// manifests name them) and the places `lacks_places`, on or off: none when every hook it names
-    /// is lacking or, naming none, every place its actions show in is; some when only some of its
-    /// hooks are; all otherwise (an id not imported too). What an interface without some of the
-    /// app's parts says on its card, the plugin never named.
-    pub fn reach(&self, id: String, lacks_hooks: Vec<String>, lacks_places: Vec<PluginPlace>) -> PluginReach {
+    /// How much of plugin `id`, on or off, interface `here` has, lacking the hooks named
+    /// `lacks_hooks` (as manifests name them), the places `lacks_places` and the other parts named
+    /// `lacks_parts` (`filters`, `layer_kinds`, `kinds`, `brush_controls`, `menu`, `keys`), and
+    /// what of it it lacks: none when its manifest's `interfaces` leaves `here` out, or when every
+    /// part it uses is lacking; some when only some are; all otherwise (an id not imported too).
+    /// What an interface without some of the app's parts says on its card.
+    pub fn reach(
+        &self,
+        id: String,
+        here: PluginInterface,
+        lacks_hooks: Vec<String>,
+        lacks_places: Vec<PluginPlace>,
+        lacks_parts: Vec<String>,
+    ) -> PluginFit {
         let lacking: Vec<Hook> = lacks_hooks.iter().filter_map(|name| Hook::named(name)).collect();
-        let (version, places) = {
+        let all = PluginFit { reach: PluginReach::All, lacking: Vec::new(), made_for: Vec::new() };
+        let version = {
             let list = self.listed();
-            let Some(plugin) = list.files.iter().find(|p| p.id == id) else { return PluginReach::All };
-            (plugin.version.clone(), list.shapes.get(&id).map(|s| s.places.clone()).unwrap_or_default())
+            let Some(plugin) = list.files.iter().find(|p| p.id == id) else { return all };
+            plugin.version.clone()
         };
-        let hooks = self
+        let Some(m) = self
             .store
             .as_deref()
             .and_then(|store| crate::plugin_file::read_folder(&store.join(&id).join(&version), &id, &version))
-            .map(|m| m.hooks)
-            .unwrap_or_default();
-        plugin_reach(&hooks, &lacking, &places, &lacks_places)
+        else {
+            return all;
+        };
+        let places: Vec<PluginPlace> = m.actions.iter().map(|a| a.place).collect();
+        let parts = parts_of(&m);
+        plugin_fit(
+            (&m.hooks[..], &places[..], &parts[..]),
+            (&lacking[..], &lacks_places[..], &lacks_parts[..]),
+            m.interfaces.clone(),
+            here,
+        )
+    }
+
+    /// Says which interface is showing: what `app.interface` answers plugins from now on (the
+    /// full one until it is said).
+    pub fn set_interface(&self, showing: PluginInterface) {
+        *self.interface.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = showing;
     }
 
     /// The endings (lower case, no dot, each once) of the brush files the brush engines of the

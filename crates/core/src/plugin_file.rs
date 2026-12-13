@@ -186,6 +186,21 @@ pub(crate) struct Manifest {
     pub author_url: Option<String>,
     pub repo: Option<String>,
     pub funding_url: Option<String>,
+    /// The interfaces its manifest's `interfaces` says it is made for (names this app doesn't
+    /// know passed over); empty when it says none, judged by what it uses then.
+    pub interfaces: Vec<crate::plugins::PluginInterface>,
+}
+
+/// The interfaces a manifest's `interfaces` names (`["full", "pocket"]`), each once: anything else
+/// there passed over, as a field a later app adds is.
+pub(crate) fn interfaces_of(raw: Option<&Value>) -> Vec<crate::plugins::PluginInterface> {
+    let mut named = Vec::new();
+    for i in raw.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        if let Some(i) = crate::plugins::PluginInterface::named(i).filter(|i| !named.contains(i)) {
+            named.push(i);
+        }
+    }
+    named
 }
 
 /// What a manifest says beyond what its card lists: the switch each control and action comes
@@ -457,6 +472,8 @@ struct RawManifest {
     description: String,
     #[serde(default)]
     experimental: Option<bool>,
+    #[serde(default)]
+    interfaces: Option<Value>,
     #[serde(default)]
     compat: RawCompat,
     #[serde(default)]
@@ -1423,6 +1440,7 @@ pub(crate) fn read_manifest(text: &[u8]) -> Result<Manifest, Refusal> {
         author_url: None,
         repo: None,
         funding_url: None,
+        interfaces: interfaces_of(raw.interfaces.as_ref()),
     })
 }
 
@@ -3081,6 +3099,19 @@ pub(crate) mod tests {
         assert_eq!(of("/permissions", json!(["files"])), Refusal::Permissions);
         // and a part that isn't one yet is for a newer one too
         assert_eq!(of("/holds", json!(["module"])), Refusal::Newer);
+    }
+
+    #[test]
+    fn a_manifest_may_say_which_interfaces_it_is_made_for() {
+        let module = a_module();
+        let read = |manifest: &Value| read_package(&a_coded_file(manifest, &module)).unwrap().manifest.interfaces;
+        assert!(read(&coded("org.example.plugin", &module)).is_empty());
+        let mut full = coded("org.example.plugin", &module);
+        full["interfaces"] = json!(["full"]);
+        assert_eq!(read(&full), [crate::plugins::PluginInterface::Full]);
+        let mut odd = coded("org.example.plugin", &module);
+        odd["interfaces"] = json!({ "full": true });
+        assert!(read(&odd).is_empty());
     }
 
     #[test]

@@ -831,12 +831,13 @@ private fun RestrictedOffAlert(vm: CanvasViewModel) {
 
 /** A plugin card's head: its name, what it does and what is the matter with it; all in white while it is [lifted] and dragged. */
 @Composable
-private fun PluginHead(plugin: PluginInfo, modifier: Modifier = Modifier, lifted: Boolean = false) {
+private fun PluginHead(plugin: PluginInfo, modifier: Modifier = Modifier, lifted: Boolean = false, reach: String? = null) {
     Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(plugin.name, color = if (lifted) Color.White else Pc.PanelTitle, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         Text(plugin.description, color = if (lifted) Color.White else Pc.ActionsRow, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        reach?.let { Text(it, color = if (lifted) Color.White else Pc.ActionsRow, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
         plugin.problem?.let { Text(it, color = if (lifted) Color.White else Pc.SlideValue, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp)) }
     }
 }
@@ -848,7 +849,7 @@ private fun PluginHead(plugin: PluginInfo, modifier: Modifier = Modifier, lifted
 @Composable
 private fun PluginCard(plugin: PluginInfo, vm: CanvasViewModel, modifier: Modifier, head: Modifier, onRemove: () -> Unit) {
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Pc.ActionsGroup)) {
-        PluginHead(plugin, modifier = head)
+        PluginHead(plugin, modifier = head, reach = vm.pluginReachWords(plugin))
         if (plugin.on && plugin.problem == null && plugin.features.isNotEmpty()) {
             // its own, under none of its features (a folder of the whole plugin's)
             for (control in plugin.top) {

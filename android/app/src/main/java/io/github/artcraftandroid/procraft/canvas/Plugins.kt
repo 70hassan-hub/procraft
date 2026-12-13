@@ -85,3 +85,36 @@ object PluginValues {
         if (keys.isNotEmpty()) prefs.edit().apply { keys.forEach { putBoolean(it, false) } }.apply()
     }
 }
+
+/** The plain words for a part of a plugin an interface lacks, by the name [Plugins.reach] gives it. */
+fun partWords(name: String): String = PART_WORDS[name] ?: name.replace('_', ' ')
+
+private val PART_WORDS = mapOf(
+    "floating_panels" to "floating panels", "pin_panels" to "panels that stay open", "panel_layout" to "panel layout",
+    "key_shortcut" to "keyboard shortcuts", "interface_scale" to "interface size", "interface_part_scale" to "part sizes",
+    "keep_clear" to "room for the status bar", "slider_look" to "slider look", "picker" to "the Classic picker",
+    "colour_triangle" to "the colour triangle", "colour_panel" to "colour panel steps",
+    "floating_picker_only" to "the floating colour window", "randomise_brush" to "Randomise", "stroke_sound" to "brush sounds",
+    "inbetween" to "In-between frames", "brush_preview_colour" to "brush preview colours", "layer_label" to "layer labels",
+    "reference_windows" to "several Reference windows", "hide_notices" to "hiding notices", "hide_undo_notice" to "hiding undo notices",
+    "pen" to "pen buttons", "adjustments" to "the Adjustments menu", "layer" to "layer options", "layers" to "Layers panel rows",
+    "frame" to "frame options", "canvas" to "the Canvas tab", "filters" to "filters", "layer_kinds" to "kinds of layer",
+    "kinds" to "kinds of artwork", "brush_controls" to "brush studio rows", "menu" to "its menu", "keys" to "keys",
+)
+
+/**
+ * The line a plugin's card shows for how much of it interface [here] has ([fit], from
+ * [Plugins.reach]): what it lacks named in plain words; none when the Full interface has all of it.
+ */
+fun reachWords(fit: io.github.artcraftandroid.procraft.core.PluginFit, here: io.github.artcraftandroid.procraft.core.PluginInterface): String? {
+    val pocket = here == io.github.artcraftandroid.procraft.core.PluginInterface.POCKET
+    val other = if (pocket) "Full" else "Pocket"
+    if (fit.madeFor.isNotEmpty() && here !in fit.madeFor) return "Made for the $other interface."
+    val lacking = fit.lacking.joinToString(", ") { partWords(it) }
+    return when (fit.reach) {
+        io.github.artcraftandroid.procraft.core.PluginReach.ALL -> if (pocket) "Works in Pocket." else null
+        io.github.artcraftandroid.procraft.core.PluginReach.PART -> "Some of it needs the $other interface: $lacking."
+        io.github.artcraftandroid.procraft.core.PluginReach.NOTHING ->
+            if (lacking.isEmpty()) "Needs the $other interface." else "Needs the $other interface: $lacking."
+    }
+}

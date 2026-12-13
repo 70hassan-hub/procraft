@@ -52,6 +52,9 @@ interface app {
 
     info: func() -> result<info, error>;
 
+    /// The interface showing: full (tablets, the desktop, the iPad) or pocket (phones).
+    %interface: func() -> result<string, error>;
+
     /// A value of the app's own features a plugin may hold.
     record app-value {
         key: string,

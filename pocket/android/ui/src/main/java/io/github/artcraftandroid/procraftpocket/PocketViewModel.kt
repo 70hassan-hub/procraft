@@ -430,11 +430,28 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         // where imported colour profiles are kept
         io.github.artcraftandroid.procraft.core.setProfileFolder(File(app.filesDir, "icc").path)
         refresh()
+        galleryShown()
+        // a time-lapse exported is copied to the folder a plugin keeps them in, if one does
+        exports.timeLapseMade = { path, name -> plugins.videoExported(path, name) }
     }
 
     fun refresh() {
         viewModelScope.launch {
             items = withContext(Dispatchers.IO) { listed() }
+        }
+    }
+
+    /**
+     * The gallery shows (as the app starts, comes back to the front on it, or a canvas closes):
+     * what a plugin brings in from its folder comes in, off the main thread, and the gallery is read
+     * again if anything came; a folder out of reach is told once. With no plugin bringing anything
+     * in, nothing happens.
+     */
+    fun galleryShown() {
+        viewModelScope.launch {
+            val brought = withContext(Dispatchers.IO) { plugins.bringIn(store) } ?: return@launch
+            if (brought.added + brought.updated + brought.copies > 0u) refresh()
+            brought.notice?.let { tell(it) }
         }
     }
 
@@ -2013,6 +2030,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         inFront = front
         // what safe mode reads on the next start: plugins running while the app is in front
         plugins.plugins.setForeground(front)
+        // what changed in a plugin's folder meanwhile (another app may write there) comes in
+        if (front && screen is PocketScreen.Gallery) galleryShown()
         val s = session ?: return
         s.setShown(front)
         val dir = (screen as? PocketScreen.Canvas)?.dir ?: return
@@ -2175,6 +2194,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 withTimeoutOrNull(RELEASE_WAIT_MS) { waitFor.await() }
                 s.close()
                 refresh()
+                galleryShown()
                 after?.invoke()
             }
         } else {

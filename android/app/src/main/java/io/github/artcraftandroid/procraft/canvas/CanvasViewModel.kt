@@ -723,7 +723,18 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The plugins, their values kept with the interface settings, and what their page draws: the one store both interfaces use ([PluginStore]), so a switch to Pocket and back keeps them. */
-    val plugins = PluginStore.plugins(app)
+    val plugins = PluginStore.plugins(app).also {
+        // what app.interface answers plugins while this interface shows
+        runCatching { it.setInterface(io.github.artcraftandroid.procraft.core.PluginInterface.FULL) }
+    }
+
+    private val pluginReaches = HashMap<String, String?>()
+
+    /** The line a plugin's card shows for how much of it this interface has: only one made for the other interface alone says anything. */
+    fun pluginReachWords(info: io.github.artcraftandroid.procraft.core.PluginInfo): String? = pluginReaches.getOrPut("${info.id} ${info.version}") {
+        val full = io.github.artcraftandroid.procraft.core.PluginInterface.FULL
+        runCatching { reachWords(plugins.reach(info.id, full, emptyList(), emptyList(), emptyList()), full) }.getOrNull()
+    }
     var pluginList by mutableStateOf(plugins.plugins())
         private set
 

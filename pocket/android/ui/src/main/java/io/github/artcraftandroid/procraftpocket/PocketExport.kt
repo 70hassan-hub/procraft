@@ -442,6 +442,9 @@ class PocketExports(private val scope: CoroutineScope, private val app: Applicat
     var progress by mutableStateOf<Float?>(null)
         private set
 
+    /** Told of each time-lapse video made, its file and the artwork's name, off the main thread (the plugins' folders hear of it). */
+    var timeLapseMade: (path: String, name: String) -> Unit = { _, _ -> }
+
     /** The export under way shows the open ring (a time-lapse video), not the disc. */
     var ring by mutableStateOf(false)
         private set
@@ -493,7 +496,9 @@ class PocketExports(private val scope: CoroutineScope, private val app: Applicat
     /** [s]'s time-lapse [lapse] as an MP4, opening with its intro: all of it, or [seconds] long; shared once made. */
     fun shareTimeLapse(s: CanvasSession, lapse: PocketTimeLapse, seconds: Int?) {
         videoDone = 0f
-        run(s, "Time-lapse", { videoDone }, ring = true) { folder -> listOfNotNull(writeTimeLapse(s, lapse, seconds, folder)) }
+        run(s, "Time-lapse", { videoDone }, ring = true) { folder ->
+            listOfNotNull(writeTimeLapse(s, lapse, seconds, folder)?.also { timeLapseMade(it.path, s.name()) })
+        }
     }
 
     /**

@@ -82,7 +82,7 @@ private fun PluginCard(vm: PocketViewModel, info: PluginInfo) {
     val c = LocalPocketColors.current
     RowGroup {
         GroupRow(info.name) { PocketSwitch(info.on) { on -> vm.plugins.setOn(info, on) } }
-        val words = listOfNotNull(info.description.ifBlank { null }, reachLine(vm.plugins.reach(info)), info.problem)
+        val words = listOfNotNull(info.description.ifBlank { null }, io.github.artcraftandroid.procraft.canvas.reachWords(vm.plugins.reach(info), io.github.artcraftandroid.procraft.core.PluginInterface.POCKET), info.problem)
         for (w in words) Text(w, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), color = c.secondaryText, fontSize = 13.sp)
         if (info.on) {
             for (control in info.top + info.controls + info.features.flatMap { f -> listOf(PluginControl.Switch(f.control)) + if (f.control.on) f.controls else emptyList() }) {

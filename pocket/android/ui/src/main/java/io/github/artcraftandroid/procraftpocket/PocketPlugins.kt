@@ -5,9 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.artcraftandroid.procraft.canvas.PluginValues
+import io.github.artcraftandroid.procraft.core.ArtworkStore
 import io.github.artcraftandroid.procraft.core.CanvasSessionInterface
+import io.github.artcraftandroid.procraft.core.FolderBroughtIn
 import io.github.artcraftandroid.procraft.core.PluginControl
+import io.github.artcraftandroid.procraft.core.PluginFit
 import io.github.artcraftandroid.procraft.core.PluginInfo
+import io.github.artcraftandroid.procraft.core.PluginInterface
 import io.github.artcraftandroid.procraft.core.PluginOffer
 import io.github.artcraftandroid.procraft.core.PluginPanel
 import io.github.artcraftandroid.procraft.core.PluginPlace
@@ -18,22 +22,36 @@ import io.github.artcraftandroid.procraft.core.Plugins
 /**
  * The hooks this interface has no part for, as manifests name them: the tablet's floating and
  * pinned panels and its layout, its hardware keys, its size and part sizes, keeping clear of the
- * status bar and its slider look. A plugin made only of these is the Full interface's.
+ * status bar and its slider look; and the parts of the tablet's not here yet: the Classic picker's
+ * door, the colour triangle and panel steps, the floating colour window, Randomise and brush
+ * sounds, In-between frames, brush preview colours, layer labels, several Reference windows and
+ * hidden notices. Every hook the core knows is here or in [POCKET_HOOKS] (a test holds that).
  */
 val POCKET_LACKS_HOOKS = listOf(
     "floating_panels", "pin_panels", "panel_layout", "key_shortcut",
     "interface_scale", "interface_part_scale", "keep_clear", "slider_look",
+    "picker", "colour_triangle", "colour_panel", "floating_picker_only", "randomise_brush", "stroke_sound",
+    "inbetween", "brush_preview_colour", "layer_label", "reference_windows", "hide_notices", "hide_undo_notice",
 )
 
-/** The places this interface shows no plugin action in: the phone has no pen buttons. */
-val POCKET_LACKS_PLACES = listOf(PluginPlace.PEN)
+/**
+ * The hooks that reach Pocket: those the core runs on the canvas once it goes by the plugins
+ * (strokes, fills, picks, pastes, guides, the view, paper, gestures, the surround, saves), the
+ * gallery's bring-in as it shows ([PocketPlugins.bringIn]) and time-lapse exports
+ * ([PocketPlugins.videoExported]).
+ */
+val POCKET_HOOKS = listOf(
+    "position", "pick_layer", "paste_mask", "fill_mask", "fill_all_layers", "radial_segments", "opacity_together",
+    "quickshape_curve", "stroke_kept", "layer_added", "gesture_lock", "view_look", "paper", "pressure",
+    "surround_picture", "interface_colour", "stroke_fill", "view_dim_others", "view_smooth", "artwork_saved",
+    "gallery_opened", "video_exported",
+)
 
-/** The plain line a plugin's card shows for how much of it this interface has. */
-fun reachLine(reach: PluginReach): String = when (reach) {
-    PluginReach.ALL -> "Works in Pocket."
-    PluginReach.PART -> "Some of it needs the Full interface."
-    PluginReach.NOTHING -> "Needs the Full interface."
-}
+/** The places this interface shows no plugin action in: the phone has no pen buttons, and only Actions › Canvas lists plugins' rows so far. */
+val POCKET_LACKS_PLACES = listOf(PluginPlace.PEN, PluginPlace.ADJUSTMENTS, PluginPlace.LAYER, PluginPlace.LAYERS, PluginPlace.FRAME)
+
+/** The other parts of a plugin this interface has none of yet: filters, kinds of layer and of artwork, brush studio rows, menus, keys. */
+val POCKET_LACKS_PARTS = listOf("filters", "layer_kinds", "kinds", "brush_controls", "menu", "keys")
 
 /**
  * Pocket's side of the one plugin store both interfaces use ([plugins], its values kept in
@@ -74,11 +92,28 @@ class PocketPlugins(
     var panel by mutableStateOf<PluginPanel?>(null)
         private set
 
-    private val reaches = HashMap<String, PluginReach>()
+    private val reaches = HashMap<String, PluginFit>()
 
-    /** How much of [info] this interface has (asked once for each version). */
-    fun reach(info: PluginInfo): PluginReach = reaches.getOrPut("${info.id} ${info.version}") {
-        runCatching { plugins.reach(info.id, POCKET_LACKS_HOOKS, POCKET_LACKS_PLACES) }.getOrDefault(PluginReach.ALL)
+    init {
+        // what app.interface answers plugins while this interface shows
+        runCatching { plugins.setInterface(PluginInterface.POCKET) }
+    }
+
+    /** How much of [info] this interface has, and what of it it lacks (asked once for each version). */
+    fun reach(info: PluginInfo): PluginFit = reaches.getOrPut("${info.id} ${info.version}") {
+        runCatching { plugins.reach(info.id, PluginInterface.POCKET, POCKET_LACKS_HOOKS, POCKET_LACKS_PLACES, POCKET_LACKS_PARTS) }
+            .getOrDefault(PluginFit(PluginReach.ALL, emptyList(), emptyList()))
+    }
+
+    /**
+     * What the plugins bring in from a folder of theirs as the gallery shows, into [store] (a long
+     * call, not for the main thread): none if it failed.
+     */
+    fun bringIn(store: ArtworkStore): FolderBroughtIn? = runCatching { plugins.galleryOpened(store) }.getOrNull()
+
+    /** A time-lapse video of the artwork [name] was exported to [path]: a copy for the folder a plugin keeps them in, if one does. */
+    fun videoExported(path: String, name: String) {
+        runCatching { plugins.videoExported(path, name) }
     }
 
     /** The list read again: a plugin may have stopped on a stroke since. */

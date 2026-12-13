@@ -195,6 +195,9 @@ fn from_host(text: &[u8], read: craft_plugin_host::manifest::Manifest) -> Result
         author_url: read.author_url,
         repo: read.repo,
         funding_url: read.funding_url,
+        interfaces: plugin_file::interfaces_of(
+            serde_json::from_slice::<serde_json::Value>(text).ok().as_ref().and_then(|m| m.get("interfaces")),
+        ),
     })
 }
 
@@ -334,6 +337,19 @@ pub(crate) mod tests {
         let text = manifest_json().to_string().replacen('{', r#"{"id": "other.one","#, 1);
         assert_eq!(read_manifest(text.as_bytes(), Vec::new()).unwrap_err(), Refusal::Described);
         assert_eq!(read_manifest(b"not json", Vec::new()).unwrap_err(), Refusal::Described);
+    }
+
+    #[test]
+    fn a_manifest_may_say_which_interfaces_it_is_made_for() {
+        use crate::plugins::PluginInterface;
+        assert!(read(&manifest_json()).unwrap().interfaces.is_empty());
+        assert_eq!(with("interfaces", json!(["full"])).unwrap().interfaces, [PluginInterface::Full]);
+        assert_eq!(
+            with("interfaces", json!(["pocket", "full", "watch"])).unwrap().interfaces,
+            [PluginInterface::Pocket, PluginInterface::Full]
+        );
+        // a value that doesn't hold up is passed over, as a later field is
+        assert!(with("interfaces", json!("pocket")).unwrap().interfaces.is_empty());
     }
 
     #[test]

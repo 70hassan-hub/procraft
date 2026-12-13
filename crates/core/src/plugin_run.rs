@@ -444,6 +444,52 @@ pub(crate) fn doors_fit(bytes: &[u8], hooks: &[Hook]) -> bool {
     .unwrap_or(false)
 }
 
+/// Every hook's name, as manifests give them.
+pub(crate) const HOOK_NAMES: [&str; 42] = [
+    "position",
+    "pick_layer",
+    "interface_scale",
+    "paste_mask",
+    "fill_mask",
+    "fill_all_layers",
+    "radial_segments",
+    "hide_undo_notice",
+    "interface_colour",
+    "pin_panels",
+    "opacity_together",
+    "randomise_brush",
+    "colour_triangle",
+    "quickshape_curve",
+    "stroke_sound",
+    "inbetween",
+    "picker",
+    "stroke_kept",
+    "layer_added",
+    "key_shortcut",
+    "keep_clear",
+    "interface_part_scale",
+    "floating_picker_only",
+    "hide_notices",
+    "floating_panels",
+    "gesture_lock",
+    "view_look",
+    "paper",
+    "reference_windows",
+    "pressure",
+    "brush_preview_colour",
+    "layer_label",
+    "surround_picture",
+    "slider_look",
+    "stroke_fill",
+    "colour_panel",
+    "view_dim_others",
+    "panel_layout",
+    "artwork_saved",
+    "video_exported",
+    "gallery_opened",
+    "view_smooth",
+];
+
 /// What a plugin may step into, by the name a manifest gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Hook {
@@ -562,6 +608,11 @@ impl Hook {
     /// Its name as a door, if a version 2 plugin may open it.
     pub(crate) fn door_name(self) -> Option<&'static str> {
         DOORS.iter().find(|(_, hook)| *hook == self).map(|(door, _)| *door)
+    }
+
+    /// Its name, as a manifest's `hooks` gives it.
+    pub(crate) fn name(self) -> &'static str {
+        HOOK_NAMES.iter().copied().find(|n| Hook::named(n) == Some(self)).unwrap_or("")
     }
 
     pub(crate) fn named(name: &str) -> Option<Hook> {
