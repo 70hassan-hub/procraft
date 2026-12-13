@@ -355,7 +355,9 @@ impl Studio {
         let Ok(bytes) = procraft_plugin::files::read(&f.path) else { return };
         let _ = procraft_plugin::files::delete(&f.path);
         let Some(b) = self.brush.as_mut() else { return };
-        let Some(mask) = crate::brush::attached(&bytes) else {
+        // a Color brush's pattern is named by its colours, any other picture by its coverage
+        let colour = k == 0 && b.ibis.kind() == crate::format::Kind::Colour;
+        let Some(mask) = crate::brush::attached(&bytes, colour) else {
             let _ = procraft_plugin::ui::notice("That file isn't a picture this studio can read (PNG or JPEG).");
             return;
         };
@@ -436,6 +438,9 @@ fn export_folder() -> Option<(String, String)> {
 fn picture_label(what: &str, named: Option<[u8; 16]>, attached: Option<&crate::brush::Mask>) -> String {
     match (attached, named) {
         (None, None) => format!("{what}: attach a picture"),
+        (None, Some(d)) if crate::pictures::built().iter().any(|b| b.digest == d) => {
+            format!("{what}: built in, no need to attach")
+        }
         (None, Some(_)) => format!("{what}: attach (the code names one)"),
         (Some(m), Some(d)) if m.digest == Some(d) => format!("{what}: the code's own picture"),
         (Some(_), Some(_)) => format!("{what}: not the code's picture"),

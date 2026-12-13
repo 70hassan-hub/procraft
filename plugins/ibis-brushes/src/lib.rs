@@ -9,12 +9,15 @@
 //! - The studio: `studio.rs`; a brush saved as a QR code picture again: `export.rs`.
 //!
 //! Its pictures (a brush's pattern, texture and blur shape) are named in a code only by a digest
-//! of their pixels; none comes with the plugin, and a person attaches their own in the studio.
+//! of their pixels. The plugin carries its own drawings for the pictures the brushes' app has built
+//! in (`pictures.rs`); a person attaches any other in the studio.
 
 mod brush;
 mod engine;
 mod export;
 mod format;
+mod grain;
+mod pictures;
 mod qr;
 mod rec;
 mod studio;
@@ -104,7 +107,7 @@ pub extern "C" fn craft_brush_load(_engine: i32, len: i32) -> i32 {
                 _ => {}
             }
         }
-        let Some(brush) = brush::load(data) else { return -1 };
+        let Some(brush) = brush::load(data).map(brush::Brush::with_built_in) else { return -1 };
         let look = if look_held { Vec::new() } else { brush.look() };
         if let Some(id) = id {
             s.brushes.retain(|(i, _)| *i != id);
@@ -123,7 +126,7 @@ pub extern "C" fn craft_brush_load(_engine: i32, len: i32) -> i32 {
 pub extern "C" fn craft_brush_begin(len: i32) -> i32 {
     with(|s| {
         let (mut id, mut under) = (None, None);
-        let mut begin = Begin { colour: [0.0; 3], diameter: 1.0, seed: 1 };
+        let mut begin = Begin { colour: [0.0; 3], diameter: 1.0, seed: 1, canvas: [0.0; 2] };
         for (field, value) in fields(input(s, len)) {
             match field {
                 1 => id = u64_of(value),
@@ -135,6 +138,12 @@ pub extern "C" fn craft_brush_begin(len: i32) -> i32 {
                 }
                 4 => begin.diameter = f32_of(value).unwrap_or(1.0).max(0.01),
                 8 => begin.seed = u32_of(value).unwrap_or(1),
+                12 => {
+                    let f = f32s(value);
+                    if f.len() >= 2 && f[..2].iter().all(|v| v.is_finite() && *v > 0.0) {
+                        begin.canvas = [f[0], f[1]];
+                    }
+                }
                 11 => under = engine::Under::read(value),
                 _ => {}
             }
@@ -250,3 +259,6 @@ procraft_plugin::export!(Ibis);
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_pictures_b;

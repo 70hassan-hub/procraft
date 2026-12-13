@@ -177,23 +177,28 @@ fn lightness_on_white(px: &[u8; 4]) -> u8 {
     ((v * a + 255 * (255 - a) + 127) / 255) as u8
 }
 
-/// A picture the person attaches as a mask: its alpha where it has clear parts, else its darkness.
-pub fn mask_of(w: usize, h: usize, rgba: &[u8]) -> Mask {
-    let px = rgba.as_chunks::<4>().0;
+/// A picture's coverage a pixel, as the brushes' app takes it: its alpha if any pixel is clear at
+/// all, else 255 less its red (dark is paint).
+fn coverage(px: &[[u8; 4]]) -> impl Iterator<Item = u8> + '_ {
     let clear = px.iter().any(|p| p[3] < 255);
-    let pixels = px.iter().map(|p| if clear { p[3] } else { 255 - lightness_on_white(p) }).collect();
-    Mask::plain(w as u32, h as u32, pixels)
+    px.iter().map(move |p| if clear { p[3] } else { 255 - p[0] })
 }
 
-/// A picture file the person attaches: a mask of it (no larger than a tip is kept), with the MD5 of
-/// its pixels to match against the digest its brush's code names; none if it isn't a picture.
-pub fn attached(bytes: &[u8]) -> Option<Mask> {
+/// A picture the person attaches as a mask: its [`coverage`].
+pub fn mask_of(w: usize, h: usize, rgba: &[u8]) -> Mask {
+    Mask::plain(w as u32, h as u32, coverage(rgba.as_chunks::<4>().0).collect())
+}
+
+/// A picture file the person attaches: a mask of it (no larger than a tip is kept), with the
+/// [`digest`] its brush's code would name it by (`colour` for a Color brush's pattern); none if it
+/// isn't a picture.
+pub fn attached(bytes: &[u8], colour: bool) -> Option<Mask> {
     let (w, h, rgba) = decode(bytes)?;
     if w == 0 || h == 0 || rgba.len() != w * h * 4 {
         return None;
     }
     let mut m = fitted(&mask_of(w, h, &rgba));
-    m.digest = Some(digest(&rgba));
+    m.digest = Some(digest(&rgba, colour));
     Some(m)
 }
 
@@ -223,9 +228,19 @@ pub fn fitted(m: &Mask) -> Mask {
     Mask { digest: m.digest, shrunk: m.shrunk * scale, ..Mask::plain(w, h, pixels) }
 }
 
-/// The MD5 of a picture's pixels, as the brushes name their pictures by.
-pub fn digest(rgba: &[u8]) -> [u8; 16] {
-    md5::compute(rgba).0
+/// The MD5 a brush's code names a picture by: its pixels as the app holds them, top row first. In
+/// one tone (a pattern, texture or blur shape), each pixel white with its [`coverage`] as alpha; in
+/// its own colours (a Color brush's pattern), premultiplied: each channel times alpha over 255,
+/// rounded, alpha kept.
+pub fn digest(rgba: &[u8], colour: bool) -> [u8; 16] {
+    let px = rgba.as_chunks::<4>().0;
+    let held: Vec<u8> = if colour {
+        let times = |c: u8, a: u8| ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
+        px.iter().flat_map(|p| [times(p[0], p[3]), times(p[1], p[3]), times(p[2], p[3]), p[3]]).collect()
+    } else {
+        coverage(px).flat_map(|c| [255, 255, 255, c]).collect()
+    };
+    md5::compute(&held).0
 }
 
 /// The hard round tip of a brush with anti-aliasing off: each pixel whose middle is within the
@@ -360,6 +375,19 @@ pub fn app_blend(blend: u16) -> Option<u32> {
 const ERASER: u16 = 6;
 
 impl Brush {
+    /// The brush as it draws: each picture its code names and the person hasn't attached is our
+    /// own drawing of it if the plugin carries one ([`crate::pictures`]); any other stays a plain
+    /// round tip and no texture, as a code alone can't bring a picture its brush's maker drew.
+    pub fn with_built_in(mut self) -> Brush {
+        let named = self.ibis.pictures();
+        for (k, slot) in self.pictures.iter_mut().enumerate() {
+            if let (None, Some(d)) = (&slot, named[k]) {
+                *slot = crate::pictures::mask(&d, k);
+            }
+        }
+        self
+    }
+
     /// How the brush looks to the app (see the guide's "Brush engines of its own").
     pub fn look(&self) -> Vec<u8> {
         let mut look = Record::new();
@@ -494,7 +522,7 @@ pub mod tests {
             ("white on black, no alpha", leaf([255; 4], [0, 0, 0, 255]), false),
         ];
         for (what, rgba, alpha) in cases {
-            let mut m = attached(&colour_png(40, 40, &rgba, alpha)).unwrap();
+            let mut m = attached(&colour_png(40, 40, &rgba, alpha), false).unwrap();
             let (middle, corner) = (m.pixels[20 * 40 + 20], m.pixels[0]);
             println!("{what}: middle {middle}, corner {corner}");
             if what.starts_with("white on black") {
@@ -507,10 +535,10 @@ pub mod tests {
             }
             assert!(middle > 245 && corner < 10, "{what}: the leaf, not a square");
             let decoded = decode(&colour_png(40, 40, &rgba, alpha)).unwrap().2;
-            assert_eq!(m.digest, Some(digest(&decoded)), "{what}");
+            assert_eq!(m.digest, Some(digest(&decoded, false)), "{what}");
             assert_eq!(Mask::read(&m.record()), Some(m.clone()));
         }
-        assert!(attached(b"not a picture").is_none());
+        assert!(attached(b"not a picture", false).is_none());
     }
 
     #[test]

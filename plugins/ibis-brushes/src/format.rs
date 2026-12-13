@@ -122,10 +122,14 @@ pub mod switch {
     /// Spacing for less than 3 px: a dab thinner than 3 px is spaced as if 3 px across.
     pub const THIN_SPACING: u32 = 1 << 3;
     /// Max spacing for 30 px: a dab thicker than 30 px is spaced as if 30 px across.
+    /// MSAA: with anti-aliasing, a thin dab is spaced at least [`crate::engine::least_step`] apart.
+    pub const MSAA: u32 = 1 << 4;
     pub const SPACING_UPPER_LIMIT: u32 = 1 << 9;
     pub const JITTER_COLOUR_PER_STROKE: u32 = 1 << 11;
     pub const JITTER_COLOUR_PER_ENDPOINT: u32 = 1 << 10;
     pub const SCATTER: u32 = 1 << 16;
+    /// Angle based on centre: each particle turns by its angle about its dab's middle.
+    pub const ANGLE_FROM_CENTRE: u32 = 1 << 17;
     pub const COLOUR_PER_PARTICLE: u32 = 1 << 18;
     pub const ABSOLUTE_PARTICLE: u32 = 1 << 19;
     pub const ABSOLUTE_SHADOW: u32 = 1 << 24;

@@ -6,7 +6,8 @@
 use std::rc::Rc;
 
 use crate::brush::{Brush, load};
-use crate::engine::{ASKS, Begin, Dab, MOVES_PAINT, OWN_COLOUR, Sample, Stroke, VIEW_SCALE, speed_share};
+use crate::engine::{ASKS, BEHIND, Begin, Dab, MOVES_PAINT, OWN_COLOUR, Sample, Stroke, VIEW_SCALE, speed_share};
+use crate::format::Kind;
 use crate::format::tests::{FRESH_A, FRESH_B, chunk};
 
 fn brush(kind: u16, set: &[(&str, f32)], a: u32, b: u32) -> Rc<Brush> {
@@ -20,7 +21,7 @@ fn brush(kind: u16, set: &[(&str, f32)], a: u32, b: u32) -> Rc<Brush> {
 /// A swipe from x 100 to `100 + length` at `speed` canvas pixels a second, a sample every 1/60 s:
 /// its dabs, handed over four samples at a time, told what lies under them by `under`.
 fn swipe(b: &Rc<Brush>, length: f32, speed: f32, mut under: impl FnMut(&[Dab]) -> Vec<[f32; 4]>) -> Vec<Dab> {
-    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter: 30.0, seed: 7 });
+    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter: 30.0, seed: 7, canvas: [0.0; 2] });
     let ms = length / speed * 1000.0;
     let n = (ms / (1000.0 / 60.0)).ceil() as usize;
     let samples: Vec<Sample> = (0..=n)
@@ -200,7 +201,7 @@ fn speed_takes_opacity_away_as_the_captures_show() {
 
 /// A stroke's dabs from `samples` (x, ms) along y 50, a brush `diameter` across.
 fn stroke_of(b: &Rc<Brush>, diameter: f32, samples: &[(f32, f32)]) -> Vec<Dab> {
-    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter, seed: 7 });
+    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter, seed: 7, canvas: [0.0; 2] });
     let samples: Vec<Sample> =
         samples.iter().map(|&(x, t)| Sample { x, y: 50.0, pressure: 1.0, ms: f64::from(t) }).collect();
     s.add(&samples);
@@ -406,7 +407,7 @@ fn pressure_curves_are_smooth_through_their_points() {
 /// A stroke at `diameter` canvas pixels along `points` (x, y), a sample every 1/60 s at full
 /// pressure: its dabs.
 fn drawn(b: &Rc<Brush>, diameter: f32, points: &[(f32, f32)]) -> Vec<Dab> {
-    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter, seed: 7 });
+    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter, seed: 7, canvas: [0.0; 2] });
     let samples: Vec<Sample> = points
         .iter()
         .enumerate()
@@ -538,9 +539,10 @@ fn without_anti_aliasing_dabs_sit_on_the_pixel_grid() {
         assert!(dabs.len() > 30 && on(&dabs, at), "{size} px: on {at}");
         assert!(dabs.iter().all(|d| d.diameter.fract() == 0.0), "{size} px: whole pixels");
     }
-    let dotted = drawn(&aliased(&[("dot", 0.5)]), 1.0, &slant);
+    // with dots, on their grid instead (21 px at 50 %: 10.5, whole pixels 10, even: corners)
+    let dotted = drawn(&aliased(&[("dot", 0.5)]), 21.0, &slant);
     let smooth = drawn(&brush(0, &[], FRESH_A, FRESH_B), 1.0, &slant);
-    assert!(!on(&dotted, 0.5) && !on(&smooth, 0.5), "off the grid with dots or anti-aliasing");
+    assert!(on(&dotted, 0.0) && !on(&smooth, 0.5), "the dots' grid, or off it with anti-aliasing");
     // a 1 px line across 240 px: a pixel in every column it crosses
     let px = laid(&drawn(&aliased(&[]), 1.0, &slant), 400, 100);
     let gaps = (41..340).filter(|&x| (0..100).all(|y| px[y * 400 + x] < 0.5)).count();
@@ -566,7 +568,7 @@ fn without_anti_aliasing_a_blurred_dab_stays_soft() {
 fn an_end_over_a_hundred_percent_lasts_its_time() {
     for (duration, ms) in [(0.5, 25.0), (1.0, 50.0), (3.0, 275.0), (5.0, 500.0)] {
         let b = pen(&[("end_duration", duration)]);
-        let mut s = Stroke::new(Rc::clone(&b), Begin { colour: [0.0; 3], diameter: 30.0, seed: 7 });
+        let mut s = Stroke::new(Rc::clone(&b), Begin { colour: [0.0; 3], diameter: 30.0, seed: 7, canvas: [0.0; 2] });
         // 1000 px a second (speed doesn't tell), x = 100 + t
         let samples: Vec<Sample> = (0..=60)
             .map(|k| {
@@ -615,4 +617,362 @@ fn position_jitter_throws_a_dab_a_random_share_of_its_width_any_way() {
     // |y| of a throw r at an even angle: mean r x 2/pi; r even in 0..1 gives 1/pi of the width
     let mean = throws.iter().sum::<f32>() / throws.len() as f32 / 30.0;
     assert!((mean - 1.0 / std::f32::consts::PI).abs() < 0.04, "{mean}");
+}
+
+/// The layer (premultiplied RGBA) `strokes` lay one after another on a clear `w` × `h` one, each
+/// dab over what the ones before laid: its tip's round (squashed across its angle) with a one-pixel
+/// soft edge, as opaque as its opacity and flow; one laid behind in the colour of the layer as it
+/// was before its stroke laid over its own, as the app lays it.
+fn layered(strokes: &[Vec<Dab>], w: usize, h: usize) -> Vec<[f32; 4]> {
+    let mut px = vec![[0.0_f32; 4]; w * h];
+    for dabs in strokes {
+        let before = px.clone();
+        for d in dabs.iter().filter(|d| d.flags & ASKS == 0) {
+            let r = d.diameter / 2.0;
+            let (c, s) = (d.angle.cos(), d.angle.sin());
+            for y in (d.y - r - 1.0).max(0.0) as usize..((d.y + r + 2.0) as usize).min(h) {
+                for x in (d.x - r - 1.0).max(0.0) as usize..((d.x + r + 2.0) as usize).min(w) {
+                    let (dx, dy) = (x as f32 + 0.5 - d.x, y as f32 + 0.5 - d.y);
+                    let (u, v) = ((dx * c + dy * s) / r, (-dx * s + dy * c) / (r * d.ratio));
+                    let cover = (1.0 - ((u * u + v * v).sqrt() - 1.0) * r).clamp(0.0, 1.0);
+                    let a = cover * d.opacity.min(1.0) * d.flow.min(1.0);
+                    let b = before[y * w + x];
+                    let colour: [f32; 3] = if d.flags & BEHIND != 0 {
+                        std::array::from_fn(|k| b[k] + d.colour[k] * (1.0 - b[3]))
+                    } else {
+                        d.colour
+                    };
+                    let p = &mut px[y * w + x];
+                    *p = std::array::from_fn(|k| p[k] * (1.0 - a) + colour.get(k).copied().unwrap_or(1.0) * a);
+                }
+            }
+        }
+    }
+    px
+}
+
+/// The colours `dabs` lay on a `w` × `h` canvas of `under` (a clear layer over it, see [`layered`]).
+fn painted(dabs: &[Dab], w: usize, h: usize, under: [f32; 3]) -> Vec<[f32; 3]> {
+    let px = layered(&[dabs.to_vec()], w, h);
+    px.into_iter().map(|p| std::array::from_fn(|k| p[k] + under[k] * (1.0 - p[3]))).collect()
+}
+
+/// The rough-night brush (see below) draws an H: its left stroke down, then its bar across from
+/// it. The bar's outline goes behind the paint the layer held before the bar, so the left stroke's
+/// cream body stays cream where the bar's outline passes over it, while that outline still shows
+/// black beyond the left stroke, and the bar's body is cream where it crosses.
+#[test]
+fn a_double_brushs_outline_goes_behind_the_paint_before_its_stroke() {
+    let found = crate::brush::brushes_in(include_bytes!("fixtures/rough-night-outline.png"));
+    let b = Rc::new(load(&crate::brush::data_of(&found[0], &[None, None, None])).unwrap());
+    let (w, h) = (480, 400);
+    let down: Vec<(f32, f32)> = (0..=30).map(|k| (120.0, 50.0 + k as f32 * 10.0)).collect();
+    let across: Vec<(f32, f32)> = (0..=20).map(|k| (120.0 + k as f32 * 12.0, 200.0)).collect();
+    let (left, bar) = (drawn(&b, 82.0, &down), drawn(&b, 82.0, &across));
+    assert!(bar.iter().any(|d| d.flags & BEHIND != 0), "the bar's outlines are laid behind");
+    assert!(bar.iter().all(|d| d.flags & BEHIND == 0 || d.colour == [0.0; 3]), "only its outlines are");
+    let px = layered(&[left, bar], w, h);
+    let at = |x: usize, y: usize| -> [f32; 3] {
+        let p = px[y * w + x];
+        std::array::from_fn(|k| p[k] + (1.0 - p[3]))
+    };
+    let cream = [251.0 / 255.0, 243.0 / 255.0, 236.0 / 255.0];
+    let is = |p: [f32; 3], c: [f32; 3]| (0..3).all(|k| (p[k] - c[k]).abs() < 0.02);
+    // the left stroke's body, 60 px above and below the bar's middle: where the bar's outline passes
+    for (x, y) in [(120, 140), (120, 260), (105, 140), (135, 260)] {
+        assert!(is(at(x, y), cream), "the left stroke's body at ({x}, {y}) stays cream: {:?}", at(x, y));
+    }
+    // the bar's outline past the left stroke, over the clear layer, and its body where it crosses
+    for (x, y) in [(300, 140), (300, 260)] {
+        assert!(at(x, y).iter().all(|&v| v < 0.05), "the bar's outline at ({x}, {y}) is black: {:?}", at(x, y));
+    }
+    assert!(is(at(120, 200), cream) && is(at(300, 200), cream), "the bar's body is cream");
+}
+
+/// A brush a tester shared as a picture of its code ("rough night (outline)", 14.1.0): a Double
+/// brush whose body is its own cream and whose outline is the current colour. Read from the picture
+/// and drawn across, its middle is the cream body and a black outline as wide again runs along both
+/// sides of it, not one plain colour.
+#[test]
+fn the_rough_night_outline_brush_draws_a_cream_body_inside_a_black_outline() {
+    let found = crate::brush::brushes_in(include_bytes!("fixtures/rough-night-outline.png"));
+    assert_eq!(found.len(), 1, "one code in the picture");
+    let ibis = &found[0];
+    assert!(ibis.name.contains("rough night (outline)"), "{:?}", ibis.name);
+    assert_eq!((ibis.kind(), ibis.colour(), ibis.get("thickness")), (Kind::Double, [251, 243, 236, 255], 82.0));
+    let b = Rc::new(load(&crate::brush::data_of(ibis, &[None, None, None])).unwrap());
+    let (w, h, y) = (480, 300, 150.0);
+    let points: Vec<(f32, f32)> = (0..=40).map(|k| (60.0 + k as f32 * 9.0, y)).collect();
+    let px = painted(&drawn(&b, 82.0, &points), w, h, [1.0; 3]);
+    let at = |dy: f32| px[(y + dy) as usize * w + 240];
+    let cream = [251.0 / 255.0, 243.0 / 255.0, 236.0 / 255.0];
+    for dy in [-20.0, 0.0, 20.0] {
+        let p = at(dy);
+        assert!((0..3).all(|k| (p[k] - cream[k]).abs() < 0.02), "the body is its own cream {dy} px across: {p:?}");
+    }
+    for dy in [-60.0, 60.0] {
+        let p = at(dy);
+        assert!(p.iter().all(|&v| v < 0.05), "the outline is the current black {dy} px across: {p:?}");
+    }
+    for dy in [-90.0, 90.0] {
+        assert_eq!(at(dy), [1.0; 3], "nothing past the outline, {dy} px across");
+    }
+}
+
+/// A stroke's dabs from `samples` (x, ms) along y 50 at `pressure`, a brush `diameter` across, on a
+/// canvas `canvas` (width, height) across.
+fn stroke_with(b: &Rc<Brush>, diameter: f32, samples: &[(f32, f32)], pressure: f32, canvas: [f32; 2]) -> Vec<Dab> {
+    let mut s = Stroke::new(Rc::clone(b), Begin { colour: [0.0; 3], diameter, seed: 7, canvas });
+    let samples: Vec<Sample> =
+        samples.iter().map(|&(x, t)| Sample { x, y: 50.0, pressure, ms: f64::from(t) }).collect();
+    s.add(&samples);
+    s.finish();
+    std::mem::take(&mut s.out)
+}
+
+/// Samples from x 100 along `length` at `speed` canvas pixels a second, one every 1/60 s: (x, ms).
+fn even(length: f32, speed: f32) -> Vec<(f32, f32)> {
+    let ms = length / speed * 1000.0;
+    let n = (ms / (1000.0 / 60.0)).ceil() as usize;
+    (0..=n).map(|k| (k as f32 * 1000.0 / 60.0).min(ms)).map(|t| (100.0 + speed * t / 1000.0, t)).collect()
+}
+
+/// A brush of the fresh copy, its ends as thick as its middle, with `set`.
+fn flat(kind: u16, set: &[(&str, f32)], a: u32, b: u32) -> Rc<Brush> {
+    let mut all = vec![("start_thickness", 1.0), ("end_thickness", 1.0), ("speed_thickness", 0.0)];
+    all.extend_from_slice(set);
+    brush(kind, &all, a, b)
+}
+
+const SCATTER: u32 = 1 << 16;
+
+#[test]
+fn blur_goes_evenly_from_its_start_to_its_middle() {
+    // start blur 0, middle 100 %, start duration 100 % (100 ms): t ms in, the blur is t / 100, so
+    // the tip (blur x 5, rounded) at 20 ms is 1 (eased out squared it was 0.36: tip 2)
+    let b = flat(0, &[("start_blur", 0.0), ("middle_blur", 1.0), ("end_blur", 1.0)], FRESH_A, FRESH_B);
+    let dabs = swipe(&b, 600.0, 1000.0, |_| Vec::new());
+    let mut checked = 0;
+    for d in &dabs {
+        let t = d.x - 100.0;
+        let want = 5.0 * t / 100.0;
+        if t < 100.0 && (want.fract() - 0.5).abs() > 0.05 {
+            assert_eq!(d.tip, want.round() as u32, "at {t} ms");
+            checked += 1;
+        }
+    }
+    assert!(checked > 10);
+}
+
+#[test]
+fn pressure_and_speed_take_shares_of_the_blur() {
+    let middle = |b: &[(&str, f32)]| {
+        let mut all = vec![("start_blur", 0.8), ("middle_blur", 0.8), ("end_blur", 0.8)];
+        all.extend_from_slice(b);
+        flat(0, &all, FRESH_A, FRESH_B)
+    };
+    let tips = |dabs: &[Dab]| dabs.iter().map(|d| d.tip).collect::<std::collections::BTreeSet<_>>();
+    // pressure 50 %: 0.8 x (1 - 1 x 0.5) = 0.4, tip 2 (added, it was 0.8 + 0.5, tip 5); at 200 %, none
+    let slow = even(200.0, 1000.0);
+    assert_eq!(
+        tips(&stroke_with(&middle(&[("pressure_blur", 1.0)]), 30.0, &slow, 0.5, [0.0; 2])),
+        std::collections::BTreeSet::from([2])
+    );
+    assert_eq!(
+        tips(&stroke_with(&middle(&[("pressure_blur", 2.0)]), 30.0, &slow, 0.5, [0.0; 2])),
+        std::collections::BTreeSet::from([0])
+    );
+    // 4800 canvas px a second = 1500 dp: speed tells by (1500 - 500) / 2000 = 0.5. Blur 0.4: at -100 %,
+    // 0.4 x 0.5 = 0.2, tip 1 (added: 0.4 - 0.5, tip 0); at +100 %, 0.4 x (1 + (0.5 - 1/2)) = 0.4,
+    // tip 2 (added: 0.9, tip 5)
+    let set = |k: f32| [("start_blur", 0.4), ("middle_blur", 0.4), ("end_blur", 0.4), ("speed_blur", k)];
+    for (k, want) in [(-1.0, 1), (1.0, 2)] {
+        let dabs = swipe(&flat(0, &set(k), FRESH_A, FRESH_B), 1500.0, 4800.0, |_| Vec::new());
+        let mid: Vec<&Dab> = dabs.iter().filter(|d| d.x > 700.0 && d.x < 1000.0).collect();
+        assert!(mid.len() > 10 && mid.iter().all(|d| d.tip == want), "speed blur {k}: {:?}", tips(&dabs));
+    }
+}
+
+#[test]
+fn blur_jitter_takes_a_random_share_off_each_dab() {
+    // blur 100 %, its jitter 100 %: each dab's blur 1 - r, so its tip round(5 (1 - r)) is 2.5 on average
+    let set = [("start_blur", 1.0), ("middle_blur", 1.0), ("end_blur", 1.0), ("jitter_blur", 1.0)];
+    let dabs = swipe(&flat(0, &set, FRESH_A, FRESH_B), 1500.0, 1000.0, |_| Vec::new());
+    let mean = dabs.iter().map(|d| d.tip as f32).sum::<f32>() / dabs.len() as f32;
+    let kinds = dabs.iter().map(|d| d.tip).collect::<std::collections::BTreeSet<_>>();
+    println!("{} dabs, mean tip {mean:.2}, tips {kinds:?}", dabs.len());
+    assert!((mean - 2.5).abs() < 0.3 && kinds.len() >= 5, "mean {mean}, {kinds:?}");
+}
+
+#[test]
+fn particles_crowd_the_middle_or_the_rim_as_their_deviation_says() {
+    use crate::engine::particle_reach;
+    // deviation 0.5 (f 0.5): r2 against 0.25 + 0.5 r1; -0.5 (f 1.5): 0.5 + 0.5 v
+    for (dev, r1, r2, want) in
+        [(0.5, 0.2, 0.3, 0.2), (0.5, 0.2, 0.4, 0.8), (-0.5, 0.2, 0.1, 0.6), (-0.5, 0.2, 0.5, 0.9), (1.0, 0.3, 0.6, 0.7)]
+    {
+        assert!((particle_reach(dev, r1, r2) - want).abs() < 1e-6, "{dev} {r1} {r2}");
+    }
+    // a tap: one dab 30 px across at (100, 50), 100 particles. At -1 all on its rim; at +1 even by
+    // distance (a mean of half the radius); the other way round before
+    let reach = |dev: f32| {
+        let set = [("particle_density", 100.0), ("particle_deviation", dev)];
+        let dabs = stroke_with(&flat(0, &set, FRESH_A | SCATTER, FRESH_B), 30.0, &[(100.0, 0.0)], 1.0, [0.0; 2]);
+        assert_eq!(dabs.len(), 100);
+        dabs.iter().map(|d| ((d.x - 100.0).powi(2) + (d.y - 50.0).powi(2)).sqrt() / 15.0).collect::<Vec<f32>>()
+    };
+    assert!(reach(-1.0).iter().all(|u| (u - 1.0).abs() < 1e-3));
+    let middle = reach(1.0);
+    let mean = middle.iter().sum::<f32>() / 100.0;
+    assert!((mean - 0.5).abs() < 0.1, "mean {mean}");
+}
+
+#[test]
+fn an_absolute_particle_size_counts_particles_by_the_dabs_area() {
+    use crate::engine::particle_count;
+    // trunc(T^2 x density / 10000), at most 100: 30 px at 50 = 4.5 -> 4; 10 px -> 0; 200 px -> 100
+    assert_eq!(particle_count(50.0, 30.0, true), 4);
+    assert_eq!(particle_count(50.0, 10.0, true), 0);
+    assert_eq!(particle_count(50.0, 200.0, true), 100);
+    assert_eq!(particle_count(50.0, 30.0, false), 50);
+    let set = [("particle_density", 50.0), ("particle_size", 2.0)];
+    let b = flat(0, &set, FRESH_A | SCATTER | (1 << 19), FRESH_B);
+    assert_eq!(stroke_with(&b, 30.0, &[(100.0, 0.0)], 1.0, [0.0; 2]).len(), 4);
+}
+
+#[test]
+fn colour_jitter_moves_saturation_either_way_and_brightness_by_whole_units() {
+    use crate::engine::jittered;
+    let near = |got: [f32; 3], want: [f32; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-5);
+    // (0.5, 0.25, 0.25): red, saturation 0.5, brightness 0.5
+    let c = [0.5, 0.25, 0.25];
+    // saturation 0.4 at r 0.25: 0.5 - 0.4 x 0.5 = 0.3; brightness 0.2 at r 0.5: 0.6 -> (0.6, 0.42, 0.42)
+    let got = jittered(c, [0.0, 0.4, 0.2], [0.5, 0.25, 0.5]);
+    assert!(near(got, [0.6, 0.42, 0.42]), "{got:?}");
+    // saturation at r 0.9: 0.5 + 0.4 x 0.8 = 0.82 -> (0.5, 0.09, 0.09)
+    let got = jittered(c, [0.0, 0.4, 0.0], [0.5, 0.9, 0.0]);
+    assert!(near(got, [0.5, 0.09, 0.09]), "{got:?}");
+    // brightness -0.4 at r 0.5: 0.3 -> (0.3, 0.15, 0.15); +1 at r 1: 1.5, kept to 1
+    assert!(near(jittered(c, [0.0, 0.0, -0.4], [0.5, 0.5, 0.5]), [0.3, 0.15, 0.15]));
+    assert!(near(jittered(c, [0.0, 0.0, 1.0], [0.5, 0.5, 1.0]), [1.0, 0.5, 0.5]));
+}
+
+#[test]
+fn with_dots_dabs_sit_on_a_grid_of_the_thickness_times_the_dot() {
+    let on = |d: &Dab, g: f32, at: f32| {
+        let k = (d.x - at) / g;
+        (k - k.round()).abs() < 1e-3 && (d.y - (g * (50.0 / g).floor() + at)).abs() < 1e-3
+    };
+    // 30 px at 50 %: a 15 px grid, odd, so on its cells' middles (y 45.5); 20 px: 10, corners (y 50)
+    let b = flat(0, &[("dot", 0.5)], FRESH_A, FRESH_B);
+    for (across, g, at) in [(30.0, 15.0, 0.5), (20.0, 10.0, 0.0)] {
+        let dabs = stroke_with(&b, across, &even(300.0, 1000.0), 1.0, [0.0; 2]);
+        assert!(dabs.len() > 10 && dabs.iter().all(|d| on(d, g, at)), "{across}: {:?}", &dabs[..3]);
+    }
+    // anti-aliasing off, 30 px at 35 %: 10.5, whole pixels 10, even: corners
+    let b = flat(0, &[("dot", 0.35)], FRESH_A & !1, FRESH_B);
+    let dabs = stroke_with(&b, 30.0, &even(300.0, 1000.0), 1.0, [0.0; 2]);
+    assert!(dabs.iter().all(|d| on(d, 10.0, 0.0)), "{:?}", &dabs[..3]);
+}
+
+#[test]
+fn texture_moving_moves_each_dabs_texture_with_it() {
+    let mut ibis = crate::format::Ibis::read(140100, chunk(0, "", &[], FRESH_A, FRESH_B)).unwrap();
+    for (k, v) in [("start_thickness", 1.0), ("texture_moving", 0.5), ("texture_opacity", 1.0)] {
+        assert!(ibis.set(k, v));
+    }
+    let texture = crate::brush::Mask::plain(2, 2, vec![0, 255, 255, 0]);
+    let b = Rc::new(load(&crate::brush::data_of(&ibis, &[None, Some(texture), None])).unwrap());
+    // a dab at (100, 50) on a 2000 x 1000 canvas (middle (1000, 500)): moved back by half its way
+    // from the middle, (450, 225), the texture pinned half to the dab
+    let dabs = stroke_with(&b, 30.0, &[(100.0, 0.0)], 1.0, [2000.0, 1000.0]);
+    assert_eq!(dabs[0].texture_shift, [450.0, 225.0]);
+    let mut out = Vec::new();
+    dabs[0].write(&mut out);
+    assert_eq!(out[52..60], [450.0_f32.to_le_bytes(), 225.0_f32.to_le_bytes()].concat());
+    // not told the canvas: fixed to the canvas
+    assert_eq!(stroke_with(&b, 30.0, &[(100.0, 0.0)], 1.0, [0.0; 2])[0].texture_shift, [0.0; 2]);
+}
+
+#[test]
+fn particles_turn_by_their_angle_about_the_dabs_middle() {
+    use std::f32::consts::{PI, TAU};
+    let tap = |a: u32, set: &[(&str, f32)]| {
+        let mut all = vec![("particle_density", 40.0), ("angle", 0.0)];
+        all.extend_from_slice(set);
+        stroke_with(&flat(0, &all, a, FRESH_B), 30.0, &[(100.0, 0.0)], 1.0, [0.0; 2])
+    };
+    // angle based on centre: each turned as it lies about (100, 50)
+    for d in tap(FRESH_A | SCATTER | (1 << 17), &[]) {
+        let off = (d.angle - (d.y - 50.0).atan2(d.x - 100.0)).rem_euclid(TAU);
+        assert!(off.min(TAU - off) < 1e-3, "{d:?}");
+    }
+    // angle jitter 50 %: each its own turn within a quarter turn either way
+    let turns: Vec<f32> = tap(FRESH_A | SCATTER, &[("jitter_angle", 0.5)]).iter().map(|d| d.angle).collect();
+    assert!(turns.iter().all(|a| a.abs() <= PI / 2.0 + 1e-4));
+    let spread = turns.iter().fold(f32::MIN, |m, &a| m.max(a)) - turns.iter().fold(f32::MAX, |m, &a| m.min(a));
+    assert!(spread > 1.5, "{turns:?}");
+}
+
+#[test]
+fn spacing_jitter_moves_dabs_along_the_path_and_keeps_the_step() {
+    // 30 px at 22 %: a 6.6 px step; jitter 50 % moves each dab up to 3.3 px on or back, the same
+    // number of dabs as without
+    let path = even(600.0, 1000.0);
+    let plain = stroke_with(&flat(0, &[], FRESH_A, FRESH_B), 30.0, &path, 1.0, [0.0; 2]);
+    let moved = stroke_with(&flat(0, &[("jitter_spacing", 0.5)], FRESH_A, FRESH_B), 30.0, &path, 1.0, [0.0; 2]);
+    assert_eq!(plain.len(), moved.len());
+    let most = plain.iter().zip(&moved).map(|(a, b)| (a.x - b.x).abs()).fold(0.0, f32::max);
+    assert!(most <= 3.3 + 1e-3 && most > 1.5, "most {most}");
+    assert!(plain.iter().zip(&moved).all(|(a, b)| a.y == b.y));
+}
+
+#[test]
+fn a_thin_dab_is_spaced_at_least_0_45_px_only_with_anti_aliasing_and_msaa() {
+    use crate::engine::least_step;
+    let (aa, msaa) = (1, 1 << 4);
+    assert_eq!(least_step(aa | msaa, 47.0), 0.45);
+    assert!(least_step(aa | msaa, 48.0) < 0.1 && least_step(aa, 10.0) < 0.1 && least_step(msaa, 10.0) < 0.1);
+    // 20 px at 1 %: 0.2 px, raised to 0.45 with both on (the fresh copy), kept without MSAA
+    let gap = |a: u32| {
+        let dabs = stroke_with(&flat(0, &[("spacing", 0.01)], a, FRESH_B), 20.0, &even(40.0, 500.0), 1.0, [0.0; 2]);
+        let mut gaps: Vec<f32> = dabs.windows(2).map(|w| w[1].x - w[0].x).collect();
+        gaps.sort_by(f32::total_cmp);
+        gaps[gaps.len() / 2]
+    };
+    assert!((gap(FRESH_A) - 0.45).abs() < 1e-3, "{}", gap(FRESH_A));
+    assert!((gap(FRESH_A & !msaa) - 0.2).abs() < 1e-3, "{}", gap(FRESH_A & !msaa));
+}
+
+#[test]
+fn without_anti_aliasing_a_double_brushs_shadow_moves_by_whole_pixels() {
+    // 3.3 px at 30 degrees: (2.858, 1.65); anti-aliasing off rounds it to (3, 2)
+    let set = [("shadow_distance", 3.3), ("shadow_angle", 30.0)];
+    for (a, want) in [(FRESH_A & !1, (3.0, 2.0)), (FRESH_A, (3.3 * 0.866_025_4, 1.65))] {
+        let dabs = stroke_with(&flat(2, &set, a | (1 << 24), FRESH_B), 30.0, &[(100.0, 0.0)], 1.0, [0.0; 2]);
+        let shadow = dabs.iter().find(|d| d.flags & BEHIND != 0).unwrap();
+        let body = dabs.iter().find(|d| d.flags & BEHIND == 0).unwrap();
+        let (dx, dy) = (shadow.x - body.x, shadow.y - body.y);
+        assert!((dx - want.0).abs() < 1e-4 && (dy - want.1).abs() < 1e-4, "{dx} {dy}");
+    }
+}
+
+#[test]
+fn a_pressure_curve_bends_along_the_circle_through_each_point_and_its_neighbours() {
+    // (0, 0), (0.5, 0.5), (1, 0): a right angle at the middle, so its handles are level, together
+    // 4/3 tan 22.5 deg x 1 = 0.55228 long, half each side: (0.22386, 0.5) and (0.77614, 0.5). The ends'
+    // handles a third of the way in, (1/6, 1/6) and (5/6, 1/6). Half way along the first piece:
+    // x = (3/6 + 3 x 0.22386 + 0.5) / 8 = 0.20895, y = (3/6 + 3 x 0.5 + 0.5) / 8 = 0.3125, a step's end
+    // (a monotone cubic gave 0.260 there)
+    let c = [(0.0, 0.0), (0.5, 0.5), (1.0, 0.0)];
+    for (x, want) in [(0.208_95, 0.3125), (0.791_05, 0.3125), (0.5, 0.5)] {
+        let got = crate::engine::curve_at(&c, x);
+        assert!((got - want).abs() < 2e-4, "at {x}: {got}, not {want}");
+    }
+    // three in a line: the line itself
+    let line = [(0.0, 0.0), (0.4, 0.4), (1.0, 1.0)];
+    for k in 0..=10 {
+        let x = k as f32 / 10.0;
+        assert!((crate::engine::curve_at(&line, x) - x).abs() < 1e-5, "{x}");
+    }
 }
