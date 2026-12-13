@@ -1165,8 +1165,10 @@ struct StampInstance {
     brightness_add: f32,
     /// How far the grain's patch turns (see `Stamp::grain_turn`).
     grain_turn: f32,
-    /// Which shape image it is, counted on from the stroke's (see `Stamp::tip`), how strongly a
-    /// lightness tip shows (`Stamp::lightness`) and its sharpness threshold (`Stamp::threshold`).
+    /// Which shape image it is, counted on from the stroke's (see `Stamp::tip`; below 0, −1 − that,
+    /// for a stamp laid behind the paint its layer held before the stroke: see `Stamp::behind` and
+    /// [`StampInstance::tip_of`]), how strongly a lightness tip shows (`Stamp::lightness`) and its
+    /// sharpness threshold (`Stamp::threshold`).
     tip: f32,
     lightness: f32,
     threshold: [f32; 2],
@@ -1174,6 +1176,20 @@ struct StampInstance {
 
 // (read as 28 floats a stamp by the shader laying stamps by their stroke's rule)
 const _: () = assert!(size_of::<StampInstance>() == 28 * 4);
+
+impl StampInstance {
+    /// The `tip` lane for shape image `tip` of a stamp laid `behind` or not (as the shaders' `tip_of`
+    /// and `laid_behind` read it).
+    fn tip_of(tip: u32, behind: bool) -> f32 {
+        let tip = tip.min(MOST_TIPS - 1) as f32;
+        if behind { -1.0 - tip } else { tip }
+    }
+
+    /// Its shape image, counted on from the stroke's.
+    fn shape(&self) -> u32 {
+        (if self.tip < 0.0 { -1.0 - self.tip } else { self.tip }) as u32
+    }
+}
 
 /// How much work stamp `s` is on a canvas `full`: the pixels it covers there, more for one
 /// painted `in_place` (see [`WORK_AT_ONCE`]).
@@ -1510,6 +1526,8 @@ struct RuleBinds {
     out: RulePartOut,
     /// A carried part's full floats (see [`Carried`]).
     carried: Option<wgpu::TextureView>,
+    /// The layer as it was before the stroke (see [`Canvas::before_view`]).
+    before: wgpu::TextureView,
 }
 
 /// Where a rule pass writes its part (see [`crate::RuleOut`]): a buffer, or a storage texture of
@@ -2690,7 +2708,7 @@ fn smudge_uniform(s: &StampInstance, style: &StrokeStyle, bbox: IRect, (width, h
         pull: 1.0,
         hardness: style.hardness.clamp(0.0, 1.0),
         // each stamp its own of a set of shapes (see `Stamp::tip`)
-        shape: style.shape.map_or(-1, |shape| shape as i32 + s.tip as i32),
+        shape: style.shape.map_or(-1, |shape| shape as i32 + s.shape() as i32),
         tip_kind: style.tip_kind as u32,
         paint_rate: 0.0,
         pick: s.center,
@@ -4158,6 +4176,9 @@ pub(crate) struct Pipelines {
     display_lut_layout: wgpu::PipelineLayout,
     quad_layout: wgpu::BindGroupLayout,
     brush_layout: wgpu::BindGroupLayout,
+    /// The stroke's layer as it was before the stroke, for stamps laid behind (the stamp passes'
+    /// third group).
+    behind_layout: wgpu::BindGroupLayout,
     sampled_layout: wgpu::BindGroupLayout,
     uniform_layout: wgpu::BindGroupLayout,
     stamp: wgpu::RenderPipeline,
@@ -6713,7 +6734,7 @@ impl Canvas {
                     // the bleed up to 2 (the pressure's and the lean's), the rest 0..1
                     more: [(s.grain_press, 1.0), (s.grain_bleed, 2.0), (transfer, 1.0), (s.attack, 1.0)]
                         .map(|(v, most)| if v.is_finite() { v.clamp(0.0, most) } else { 0.0 }),
-                    tip: s.tip.min(MOST_TIPS - 1) as f32,
+                    tip: StampInstance::tip_of(s.tip, s.behind),
                     lightness: if s.lightness.is_finite() { s.lightness.clamp(0.0, 1.0) } else { 1.0 },
                     threshold: s.threshold.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }),
                 }
@@ -6806,7 +6827,7 @@ impl Canvas {
                     // the bleed up to 2 (the pressure's and the lean's), the rest 0..1
                     more: [(s.grain_press, 1.0), (s.grain_bleed, 2.0), (transfer, 1.0), (s.attack, 1.0)]
                         .map(|(v, most)| if v.is_finite() { v.clamp(0.0, most) } else { 0.0 }),
-                    tip: s.tip.min(MOST_TIPS - 1) as f32,
+                    tip: StampInstance::tip_of(s.tip, s.behind),
                     lightness: if s.lightness.is_finite() { s.lightness.clamp(0.0, 1.0) } else { 1.0 },
                     threshold: s.threshold.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }),
                 }
@@ -10174,8 +10195,10 @@ impl Canvas {
                     ));
                     self.clear_built_up(&mut encoder, texture);
                 }
-                Op::Stamps { instances, wet, times, style, clear, pencil, second, carry, tip, .. } => {
+                Op::Stamps { instances, wet, times, style, clear, pencil, second, carry, tip, layer, .. } => {
                     let count = u32::try_from(instances.len()).unwrap_or(u32::MAX);
+                    // the layer as it was before the stroke, for stamps laid behind it
+                    let before = self.before_view(gpu, layer, pencil);
                     let first = next_instance;
                     next_instance = next_instance.saturating_add(count);
                     // shown where they reach in this render's composite: held back from the render
@@ -10268,7 +10291,7 @@ impl Canvas {
                                 &mut encoder,
                                 (offset, &brush),
                                 &instances,
-                                (&texture, &target),
+                                (&texture, &target, &before),
                                 rule,
                             );
                         }
@@ -10290,11 +10313,12 @@ impl Canvas {
                                 (offset, &brush),
                                 instances.get(run).unwrap_or_default(),
                                 from,
-                                (&texture, &target),
+                                (&texture, &target, &before),
                                 (rule, carry.then_some((part, begins))),
                             );
                         }
                     } else {
+                        let before = self.before_bind(gpu, &before);
                         let mut pass = render_pass(&mut encoder, "stamps", &target, load);
                         if count > 0 {
                             pass.set_pipeline(match style.rendering {
@@ -10303,6 +10327,7 @@ impl Canvas {
                             });
                             pass.set_bind_group(0, &self.uniform_bind, &[offset]);
                             pass.set_bind_group(1, own_grain.as_ref().unwrap_or(&self.brush_bind), &[]);
+                            pass.set_bind_group(2, &before, &[]);
                             let start = u64::from(first) * size_of::<StampInstance>() as u64;
                             let end = u64::from(next_instance) * size_of::<StampInstance>() as u64;
                             pass.set_vertex_buffer(0, self.stamp_buffer.slice(start..end));
@@ -14153,6 +14178,26 @@ impl Canvas {
     /// dual brush's part (0 its stroke, 1 its second) goes on from its full floats, beginning a lot
     /// or not (see [`Carried`]); where those couldn't be made, it is laid as any other, and dual
     /// brushes' strokes laid by their rule are laid whole again as they end from then on.
+    /// What stamps laid behind read as stroke `layer` before the stroke (see `laid_behind` in
+    /// stamp.wgsl): its texture, untouched while a stroke is laid apart from it; a blank stand-in
+    /// for a stroke onto an adjustment's mask (`pencil`) or a layer not held.
+    fn before_view(&mut self, gpu: &Gpu, layer: LayerId, pencil: bool) -> wgpu::TextureView {
+        match self.layers.get(&layer).filter(|_| !pencil) {
+            Some(l) => l.view.clone(),
+            None => self.spares(gpu).eight.view.clone(),
+        }
+    }
+
+    /// The stamp pass's third group, holding `before` (see [`Canvas::before_view`]): made for each
+    /// pass, so that no layer let go of is held by it.
+    fn before_bind(&self, gpu: &Gpu, before: &wgpu::TextureView) -> wgpu::BindGroup {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("the layer before the stroke"),
+            layout: &self.pipelines.behind_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(before) }],
+        })
+    }
+
     fn lay_by_rule(
         &mut self,
         gpu: &Gpu,
@@ -14160,7 +14205,7 @@ impl Canvas {
         (uniform, brush): (u32, &wgpu::BindGroup),
         instances: &[StampInstance],
         first: u32,
-        (texture, target): (&wgpu::Texture, &wgpu::TextureView),
+        (texture, target, before): (&wgpu::Texture, &wgpu::TextureView, &wgpu::TextureView),
         (rule, carry): (u32, Option<(usize, bool)>),
     ) {
         let pipelines = Arc::clone(&self.pipelines);
@@ -14205,6 +14250,7 @@ impl Canvas {
             target: target.clone(),
             out: out.clone(),
             carried: carried.as_ref().map(|(_, view)| view.clone()),
+            before: before.clone(),
         };
         let (layout, pipelines) = match carry {
             Some(_) => (&compute.rule_carry_layout, &compute.stamp_rule_carried),
@@ -14523,6 +14569,7 @@ impl Canvas {
             },
             wgpu::BindGroupEntry { binding: 2, resource: list.buffer.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&binds.target) },
+            wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&binds.before) },
         ];
         // (a part carried: its full floats)
         if let Some(view) = &binds.carried {
@@ -17220,6 +17267,11 @@ impl Pipelines {
             })
         };
         let stamp_layout = layout("stamp", &[Some(&uniform_layout), Some(&brush_layout)]);
+        let behind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("the layer before the stroke"),
+            entries: &[fragments::loaded(0, fragments::FLOAT)],
+        });
+        let stamp_behind_layout = layout("stamp", &[Some(&uniform_layout), Some(&brush_layout), Some(&behind_layout)]);
         let composite_layout = layout("composite", &[Some(&quad_layout), Some(&uniform_layout)]);
         let display_pipeline_layout = layout("display", &[Some(&sampled_layout), Some(&uniform_layout)]);
         let lut_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -17539,6 +17591,8 @@ impl Pipelines {
                 read_storage(1),
                 read_storage(2),
                 compute_texture(3),
+                // the layer as it was before the stroke, for stamps laid behind it
+                compute_texture(8),
             ];
             // (a part carried: its full floats besides)
             let carried = wgpu::BindGroupLayoutEntry {
@@ -17696,7 +17750,7 @@ impl Pipelines {
                 device,
                 &wgpu::RenderPipelineDescriptor {
                     label: Some(label),
-                    layout: Some(&stamp_layout),
+                    layout: Some(&stamp_behind_layout),
                     vertex: wgpu::VertexState {
                         module: &stamp_module,
                         entry_point: Some("vs_stamp"),
@@ -17803,7 +17857,7 @@ impl Pipelines {
             invert,
             crop_layout,
             crop,
-            before_layout,
+            behind_layout,
             filters,
             filter_layout: filter_pipeline_layout,
             liquify,
@@ -17828,6 +17882,7 @@ impl Pipelines {
             display_lut_layout,
             quad_layout,
             brush_layout,
+            before_layout,
             sampled_layout,
             uniform_layout,
             display_module,

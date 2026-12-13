@@ -361,6 +361,7 @@ impl Plugins {
                 .map_err(|stop| format!("its doors couldn't start: {}", stop.text()))?;
             running.own(&host.id);
             running.own_marks(&host.id);
+            running.reach_assets(store, &host.id, &host.version);
             #[cfg(test)]
             slow_door_start(&host.id);
             Some(running)
@@ -421,10 +422,11 @@ impl Plugins {
         let Some(store) = self.store.as_deref() else { return (Vec::new(), None) };
         let engines = crate::plugin_file::read_brush_engines(store, &host.id, &host.version);
         let copier = crate::plugin_v2::read_code(store, &host.id, &host.version).map(|bytes| {
-            let id = host.id.clone();
+            let (id, version, store) = (host.id.clone(), host.version.clone(), store.to_path_buf());
             let copier: crate::hooks::Copier = Arc::new(move |memory| {
                 let mut running = crate::plugin_run::Running::start_door_within(&bytes, &values, memory)?;
                 running.own(&id);
+                running.reach_assets(&store, &id, &version);
                 Ok(running)
             });
             copier

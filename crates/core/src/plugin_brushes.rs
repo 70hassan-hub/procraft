@@ -156,6 +156,9 @@ const MOST_ASKED: usize = 4096;
 const MOST_READ: i64 = 1 << 20;
 /// Into its layer's store: its tip's grey goes over the height there, as opaque as word 20 says.
 const LAYS_HEIGHT: u32 = 65536;
+/// Laid behind the paint its layer held before the stroke: its colour at each pixel is that paint
+/// laid over its own (not with 16).
+const BEHIND: u32 = 131072;
 
 /// The most tips, and the largest side of one, and of a texture.
 const MOST_TIP_SIDE: u32 = 4096;
@@ -1387,6 +1390,7 @@ fn stamp_of(dab: &[u8; DAB_BYTES], colour: [f32; 3], tips: usize, build: Build, 
             },
         });
     }
+    s.behind = flags & BEHIND != 0 && flags & MOVES_PAINT == 0;
     // made sharp, if it says (a threshold of 0 says not)
     s.threshold =
         if threshold.is_finite() && threshold > 0.0 { [threshold.min(1.0), unit(softness, 0.0)] } else { [0.0; 2] };

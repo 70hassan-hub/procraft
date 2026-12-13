@@ -5,7 +5,8 @@
 // and is written once. Appended to stamp.wgsl, whose stamp_paint shades each stamp as the
 // fragment shader does; then the pass that runs it (stamp_rule_compute.wgsl, or on a GPU without
 // compute passes stamp_rule_frag.wgsl, which lays every stroke so), with where the stamps and the
-// tiles are read from: `rule_float` and `rule_word`.
+// tiles are read from: `rule_float` and `rule_word`, and the layer as it was before the stroke:
+// `rule_layer_at`.
 
 const RULE_TILE: u32 = 16u;
 const RULE_ROW: u32 = 1024u;
@@ -47,7 +48,9 @@ fn rule_stamp(k: u32, p: vec2<f32>, out: ptr<function, StampOut>) -> bool {
         (*out).grain_press = more.x;
         (*out).grain_bleed = more.y;
         (*out).transfer = more.z;
-        (*out).layer = su.shape + i32(rule_float(b + 24u));
+        let tip = rule_float(b + 24u);
+        (*out).layer = su.shape + tip_of(tip);
+        (*out).behind = select(0u, 1u, tip < 0.0);
         (*out).finish = vec3<f32>(rule_float(b + 25u), rule_float(b + 26u), rule_float(b + 27u));
     }
     return inside;
@@ -88,12 +91,16 @@ fn rule_laid(paint_in: vec4<f32>, px: vec2<i32>, at: vec2<u32>, rule: u32) -> ve
     let count = rule_word(entry + 1u);
     var paint = paint_in;
     let p = vec2<f32>(px) + 0.5;
+    // the layer here as it was before the stroke, which stamps laid behind lay over their colour
+    let before = rule_layer_at(px);
     var stamp: StampOut;
     for (var j = 0u; j < count; j++) {
         if (!rule_stamp(rule_word(first + j), p, &stamp)) {
             continue;
         }
-        let laid = stamp_paint(stamp);
+        let behind = stamp.behind == 1u;
+        let painted = stamp_paint(stamp);
+        let laid = select(painted, laid_behind(painted, before), behind);
         if (rule == 3u) {
             // the strongest of each, as a blend by max keeps it
             paint = max(paint, laid);
@@ -123,7 +130,9 @@ fn rule_laid(paint_in: vec4<f32>, px: vec2<i32>, at: vec2<u32>, rule: u32) -> ve
             w = select(0.0, cover * (t - a) / max(1.0 - a, 1e-6), t > a);
         }
         w = clamp(w, 0.0, 1.0);
-        paint = vec4<f32>(stamp.color * w, w) + paint * (1.0 - w);
+        // (laid behind: what the layer held there before the stroke over its colour)
+        let colour = select(stamp.color, before.rgb + stamp.color * (1.0 - before.a), behind);
+        paint = vec4<f32>(colour * w, w) + paint * (1.0 - w);
     }
     return paint;
 }

@@ -282,7 +282,7 @@ impl Canvas {
             if opacity <= 0.0 || style.shape.is_none() {
                 continue;
             }
-            let layer_of = style.shape.map_or(0, |shape| shape + s.tip as u32) as f32;
+            let layer_of = style.shape.map_or(0, |shape| shape + s.shape()) as f32;
             laid.push(HeightInstance {
                 a: [s.center[0], s.center[1], s.radius.max(0.5), s.roundness],
                 b: [s.angle, s.flip[0], s.flip[1], layer_of],

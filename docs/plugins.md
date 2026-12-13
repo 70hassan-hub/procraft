@@ -2116,7 +2116,12 @@ procraft_brush_under(stroke: i32, len: i32) -> i32   // optional: the colours un
   is blurred and sharpened; 8192 it picks up from the layer as it was before the stroke; 32768 with
   flags 4 and 16, its colour is as opaque as word 22 says (f32, 0..1, not with 2048 or 4096), so
   that laid in place it thins what is there towards that; 16384 it lays nothing, but asks for the
-  colours under it, see below), its
+  colours under it, see below; 131072, not with 16, it is laid behind the layer as it was before
+  the stroke began: it lays as any dab does, over what the stroke has laid so far, but its colour
+  at each pixel is that earlier picture laid over its own, premultiplied: the earlier paint, plus
+  its colour times how clear that paint was; so where the stroke had laid nothing yet it ends as if
+  it went under the earlier paint, showing only as far as that was clear, and where it lands on the
+  stroke's own paint, that earlier picture comes back over it as far as the dab covers), its
   colour (three f32, sRGB 0..1, with flag 4), the texture's
   strength in it (0..1), how far the texture is moved where it reads it (x, y), how strongly a
   lightness tip shows (0..1), a threshold that makes its tip hard (0 none; 0..1: what is over it

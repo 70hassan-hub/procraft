@@ -98,6 +98,32 @@ mod tests {
         folder.join(crate::plugin_v2::MANIFEST).is_file() && !folder.join("craft-extension.json").is_file()
     }
 
+    /// The most a bundled plugin's module may be: a margin under the cap on a module
+    /// ([`crate::plugin_run::MOST_MODULE`]), so one growing towards it is noticed here before the
+    /// app refuses it. Pictures and other data go in its `assets/`.
+    const MOST_BUNDLED_MODULE: usize = 900 << 10;
+
+    fn module_fits(module: &[u8]) -> bool {
+        module.len() <= MOST_BUNDLED_MODULE
+    }
+
+    #[test]
+    fn each_module_keeps_a_margin_under_the_cap_on_a_module() {
+        const { assert!(MOST_BUNDLED_MODULE < crate::plugin_run::MOST_MODULE) };
+        for (name, bytes) in BUNDLED {
+            let package = read_package(bytes).unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
+            if let Some(module) = package.file(crate::plugin_run::MODULE) {
+                let len = module.len();
+                println!("{name}: {len} bytes of module");
+                assert!(module_fits(module), "{name}: {len} bytes of module, over {MOST_BUNDLED_MODULE}");
+            }
+        }
+        // one byte over doesn't fit, nor the QR code brushes' module with its pictures inside
+        assert!(module_fits(&vec![0; MOST_BUNDLED_MODULE]));
+        assert!(!module_fits(&vec![0; MOST_BUNDLED_MODULE + 1]));
+        assert!(!module_fits(&vec![0; 1_445_061]));
+    }
+
     #[test]
     fn each_holds_up_as_a_plugin_file_and_is_its_folder_as_it_is_now() {
         let root = plugins_folder();

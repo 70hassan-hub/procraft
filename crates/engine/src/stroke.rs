@@ -94,6 +94,9 @@ pub struct Stamp {
     /// Which of a symmetry's copies of its stroke it is on (0: the stroke itself): each copy picks
     /// up and carries paint along its own path, as the stroke does.
     pub copy: u8,
+    /// Laid behind the paint its layer held before the stroke: its colour at each pixel is that
+    /// paint laid over its own (as a plugin brush engine's dab may ask).
+    pub behind: bool,
 }
 
 impl Stamp {
@@ -128,6 +131,7 @@ impl Stamp {
             pick_up: None,
             threshold: [0.0; 2],
             copy: 0,
+            behind: false,
         }
     }
 
@@ -3882,6 +3886,7 @@ impl StrokeBuilder {
             pick_up: None,
             threshold: [0.0; 2],
             copy: 0,
+            behind: false,
         }
     }
 

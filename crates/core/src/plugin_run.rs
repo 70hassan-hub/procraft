@@ -1661,6 +1661,11 @@ impl Running {
         Ok(())
     }
 
+    /// A door copy's `assets.read` reaches the package of plugin `id` at `version` kept in `store`.
+    pub(crate) fn reach_assets(&mut self, store: &std::path::Path, id: &str, version: &str) {
+        self.store.data_mut().assets = Some((store.to_path_buf(), id.to_owned(), version.to_owned()));
+    }
+
     /// It is the plugin `id`'s code: what only that plugin's own may reach goes by it.
     pub(crate) fn own(&mut self, id: &str) {
         let host = self.store.data_mut();

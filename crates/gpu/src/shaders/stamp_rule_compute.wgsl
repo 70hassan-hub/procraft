@@ -10,6 +10,8 @@
 // pixels each, as half floats
 @group(0) @binding(3) var rule_before: texture_2d<f32>;
 @group(0) @binding(4) var<storage, read_write> rule_out: array<vec2<u32>>;
+// the layer as it was before the stroke (see `rule_layer_at`)
+@group(0) @binding(8) var rule_layer: texture_2d<f32>;
 
 fn rule_float(b: u32) -> f32 {
     return rule_stamps[b];
@@ -17,6 +19,12 @@ fn rule_float(b: u32) -> f32 {
 
 fn rule_word(i: u32) -> u32 {
     return rule_tiles[i];
+}
+
+// the stroke's layer at canvas pixel `px` as it was before the stroke, premultiplied
+fn rule_layer_at(px: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(rule_layer));
+    return textureLoad(rule_layer, clamp(px, vec2<i32>(0), size - 1), 0);
 }
 
 // The rule the pass lays by (see rule_laid), set as its pipeline is made: a pass for each.

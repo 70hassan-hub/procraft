@@ -9713,3 +9713,68 @@ fn without_the_brush_cursor_s_outline_the_frames_are_as_they_were() {
         assert_ne!(outlined(&gpu, format, true, &[(&rows, 3.0)]), never, "{format:?}: shown");
     }
 }
+
+/// A stamp laid behind (a plugin brush engine's dab flag 131072) goes under the paint the layer
+/// held before the stroke: over opaque red it leaves the red, over half-clear red it shows half,
+/// over nothing it is its own colour; laid after the stroke's own paint it brings that earlier red
+/// back over it, as far as it covers. A stroke building up gradually takes it as any stamp: over
+/// its own full paint it adds nothing, and a plain stamp after it adds nothing either. Laid
+/// "over", by the plain stamp pass (or by the rule pass in fragments, on a GPU without compute
+/// passes); gradually, by the rule's pass. Before the GPU knew behind stamps, each was laid as a
+/// plain one: blue over the red.
+#[test]
+fn a_stamp_laid_behind_goes_under_the_paint_before_the_stroke() {
+    let backends: Vec<(&str, Gpu)> = [("compute", Gpu::headless()), ("fragments", Gpu::headless_old())]
+        .into_iter()
+        .filter_map(|(name, gpu)| Some((name, gpu.ok()?)))
+        .collect();
+    if backends.is_empty() {
+        return eprintln!("skipped: no GPU");
+    }
+    let (width, height) = (48u32, 64u32);
+    // columns 16 px wide: opaque red, half-clear red (premultiplied), clear
+    let mut layer = vec![0u8; (width * height * 4) as usize];
+    for y in 0..height {
+        for x in 0..32 {
+            let i = ((y * width + x) * 4) as usize;
+            layer[i..i + 4].copy_from_slice(if x < 16 { &[255, 0, 0, 255] } else { &[128, 0, 0, 128] });
+        }
+    }
+    let (red, half, blue) = ([255, 0, 0, 255], [128, 0, 127, 255], [0, 0, 255, 255]);
+    let behind = |at: Vec2| Stamp { behind: true, ..dot(at, 6.0) };
+    for ((name, gpu), (rendering, rows)) in backends.iter().flat_map(|b| {
+        [
+            // each row 16 px tall: behind; plain; plain then behind; behind then plain
+            (Rendering::BuildUp, [[red, half, blue], [blue; 3], [red, half, blue], [blue; 3]]),
+            (Rendering::Gradual, [[red, half, blue], [blue; 3], [blue; 3], [red, half, blue]]),
+        ]
+        .map(|r| (b, r))
+    }) {
+        let _check = NoErrors(gpu);
+        let mut doc = Document::new(width, height);
+        let mut canvas = Canvas::new(gpu, &doc).unwrap();
+        canvas.put_layer(doc.current(), layer.clone());
+        canvas.render(gpu, &mut doc, None);
+        let mut s = StrokeStyle::new(StrokeTool::Paint, [0.0, 0.0, 1.0], 1.0);
+        s.rendering = rendering;
+        canvas.begin_stroke(doc.current(), s);
+        let mut stamps = Vec::new();
+        for col in 0..3 {
+            let at = |row: u32| Vec2::new(col as f32 * 16.0 + 8.0, row as f32 * 16.0 + 8.0);
+            stamps.extend([behind(at(0)), dot(at(1), 6.0), dot(at(2), 6.0), behind(at(2)), behind(at(3))]);
+            stamps.push(dot(at(3), 6.0));
+        }
+        canvas.add_stamps(&stamps);
+        canvas.render(gpu, &mut doc, None);
+        canvas.end_stroke();
+        canvas.render(gpu, &mut doc, None);
+        let px = canvas.read_layer(gpu, doc.current()).unwrap();
+        for (row, want) in rows.iter().enumerate() {
+            for (col, want) in want.iter().enumerate() {
+                let got = pixel(&px, width, col as u32 * 16 + 8, row as u32 * 16 + 8);
+                let off = got.iter().zip(want).map(|(g, w)| g.abs_diff(*w)).max().unwrap();
+                assert!(off <= 2, "{name} {rendering:?} row {row} column {col}: {got:?}, not {want:?}");
+            }
+        }
+    }
+}

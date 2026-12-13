@@ -93,6 +93,9 @@ pub(crate) struct Host {
     pub(crate) cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) file_span: Option<(usize, usize)>,
     pub(crate) read: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// Where a door copy's package is kept (the plugins' folder, the id and the version), for its
+    /// `assets.read`; none for every other copy, which reads its assets through the API.
+    pub(crate) assets: Option<(std::path::PathBuf, String, String)>,
 }
 
 impl Host {
@@ -108,6 +111,7 @@ impl Host {
             cancel: None,
             file_span: None,
             read: None,
+            assets: None,
         }
     }
 

@@ -627,8 +627,8 @@ fn rect_on(size: (u32, u32), x: i32, y: i32, w: i32, h: i32) -> Option<(procraft
 
 /// `procraft@1`'s functions as the copy of a plugin's code its doors go through has them: a door
 /// is called on the app's own paths (a pen's sample, a stroke, a key), so it reaches nothing of the
-/// app's. A method answers the error `refused`, the pixel and mask doors nothing; it may write to
-/// the log.
+/// app's but its own package's assets (`assets.read`, once [`crate::plugin_run::Running::reach_assets`]).
+/// Any other method answers an error, the pixel and mask doors nothing; it may write to the log.
 pub(crate) fn link_door(linker: &mut Linker<crate::plugin_commands::Host>) -> Result<(), runtime::Error> {
     craft_plugin_host::doors::link(linker)
 }
@@ -646,6 +646,11 @@ impl craft_plugin_host::utilities::UtilityData for crate::plugin_commands::Host 
 impl craft_plugin_host::doors::DoorData for crate::plugin_commands::Host {
     fn owner(&self) -> &str {
         &self.owner
+    }
+
+    fn asset(&self, path: &str) -> Option<Vec<u8>> {
+        let (store, id, version) = self.assets.as_ref()?;
+        crate::plugin_v2::read_asset(store, id, version, path)
     }
 }
 

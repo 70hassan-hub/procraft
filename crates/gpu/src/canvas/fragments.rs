@@ -207,6 +207,7 @@ impl FragmentPipelines {
                 loaded(2, UINT),
                 loaded(3, FLOAT),
                 loaded(4, UINT),
+                loaded(5, FLOAT),
             ],
         });
         let rule_module = module(
@@ -431,12 +432,13 @@ pub(super) struct RuleList {
 }
 
 /// What a fragment rule pass's bind group binds besides its list: the uniforms, the stroke as it
-/// shows and its build-up.
+/// shows and its build-up, and the layer as it was before the stroke (for stamps laid behind).
 #[derive(Clone, PartialEq)]
 pub(super) struct RuleBinds {
     uniforms: wgpu::Buffer,
     shown: wgpu::TextureView,
     built: wgpu::TextureView,
+    before: wgpu::TextureView,
 }
 
 /// The most build-ups a canvas keeps (see [`Fragments`]).
@@ -637,7 +639,7 @@ impl Canvas {
         encoder: &mut wgpu::CommandEncoder,
         (uniform, brush): (u32, &wgpu::BindGroup),
         instances: &[StampInstance],
-        (texture, shown): (&wgpu::Texture, &wgpu::TextureView),
+        (texture, shown, before): (&wgpu::Texture, &wgpu::TextureView, &wgpu::TextureView),
         rule: u32,
     ) {
         let device = &gpu.device;
@@ -666,6 +668,7 @@ impl Canvas {
             uniforms: self.uniform_buffer.clone(),
             shown: shown.clone(),
             built: built.as_ref().map_or(spare, |(_, view)| view.clone()),
+            before: before.clone(),
         };
         // as many rows of words as a texture may have
         let rows_most = device.limits().max_texture_dimension_2d;
@@ -804,6 +807,7 @@ impl Canvas {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&list.tiles.view) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&binds.shown) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&binds.built) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&binds.before) },
             ],
         });
         list.bind = Some((binds.clone(), bind.clone()));
@@ -947,7 +951,7 @@ impl FragWindow {
 
 /// Stand-ins bound where a pass reads nothing (a texel each): 8 bits a channel, a word, four words.
 pub(super) struct Spares {
-    eight: Tex,
+    pub(super) eight: Tex,
     word: Tex,
     words: Tex,
 }
@@ -1020,7 +1024,7 @@ fn part_corners(part: u32) -> [u32; 4] {
 
 impl Canvas {
     /// The stand-ins bound where a pass reads nothing, made the first time.
-    fn spares(&mut self, gpu: &Gpu) -> &Spares {
+    pub(super) fn spares(&mut self, gpu: &Gpu) -> &Spares {
         self.fragments.spares.get_or_insert_with(|| Spares {
             eight: Tex::new(gpu, "spare", 1, 1, LAYER_FORMAT),
             word: Tex::new(gpu, "spare", 1, 1, AMOUNT_FORMAT),

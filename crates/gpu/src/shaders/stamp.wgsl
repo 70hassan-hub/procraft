@@ -45,6 +45,9 @@ struct StampUniform {
 @group(1) @binding(3) var grain_smp: sampler;
 // how much of each canvas pixel is selected (all of it without a selection)
 @group(1) @binding(4) var selected: texture_2d<f32>;
+// the stroke's layer as it was before the stroke (premultiplied), which a stamp laid behind lays
+// over its own colour (see `laid_behind`); fs_stamp's alone
+@group(2) @binding(0) var stamp_before: texture_2d<f32>;
 
 struct StampIn {
     @location(0) center: vec2<f32>,
@@ -65,8 +68,9 @@ struct StampIn {
     @location(10) brightness_add: f32,
     // how far the grain's patch under the stamp turns, where it is read from staying put
     @location(11) grain_turn: f32,
-    // which shape image it is, counted on from the stroke's; how strongly a lightness map shows;
-    // its sharpness threshold and how much below it stays as it is
+    // which shape image it is, counted on from the stroke's (below 0: -1 - that, laid behind, see
+    // `tip_of`); how strongly a lightness map shows; its sharpness threshold and how much below it
+    // stays as it is
     @location(12) tip: vec4<f32>,
 }
 
@@ -93,6 +97,21 @@ struct StampOut {
     @location(9) @interpolate(flat) layer: i32,
     // how strongly a lightness map shows, and the sharpness threshold and its soft share
     @location(11) @interpolate(flat) finish: vec3<f32>,
+    // 1: laid behind the paint the layer held before the stroke (see `laid_behind`)
+    @location(12) @interpolate(flat) behind: u32,
+}
+
+// a stamp's shape image, counted on from the stroke's, from its tip lane: below 0 for a stamp laid
+// behind, as -1 - that
+fn tip_of(t: f32) -> i32 {
+    return i32(select(t, -1.0 - t, t < 0.0));
+}
+
+// a stamp's premultiplied paint `laid` (its colour times its cover) laid behind `before`, the
+// layer's premultiplied paint before the stroke: in its colour's place that paint over its colour,
+// as far as it covers
+fn laid_behind(laid: vec4<f32>, before: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(before.rgb * laid.a + laid.rgb * (1.0 - before.a), laid.a);
 }
 
 // where a moving grain is read for a point `from_middle` (canvas pixels) from a stamp's middle,
@@ -133,8 +152,9 @@ fn vs_stamp(@builtin(vertex_index) vi: u32, inst: StampIn) -> StampOut {
     o.grain_press = inst.more.x;
     o.grain_bleed = inst.more.y;
     o.transfer = inst.more.z;
-    o.layer = su.shape + i32(inst.tip.x);
+    o.layer = su.shape + tip_of(inst.tip.x);
     o.finish = inst.tip.yzw;
+    o.behind = select(0u, 1u, inst.tip.x < 0.0);
     return o;
 }
 
@@ -246,7 +266,10 @@ fn shape_texel(uv: vec2<f32>, layer: i32) -> vec4<f32> {
 
 @fragment
 fn fs_stamp(i: StampOut) -> @location(0) vec4<f32> {
-    return stamp_paint(i);
+    let laid = stamp_paint(i);
+    let size = vec2<i32>(textureDimensions(stamp_before));
+    let before = textureLoad(stamp_before, clamp(vec2<i32>(i.pos.xy), vec2<i32>(0), size - 1), 0);
+    return select(laid, laid_behind(laid, before), i.behind == 1u);
 }
 
 // a stamp's premultiplied paint at a pixel
