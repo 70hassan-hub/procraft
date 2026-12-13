@@ -560,6 +560,16 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     var opacityAsked by mutableStateOf<ULong?>(null)
 
     /** QuickShape on a stroke held still (QuickMenu's "QuickShape" turns it off and on); on at first. */
+    /** Prefs' "3D painting with a finger": a finger paints on a 3D model, as a pen does. */
+    var modelFingerPaint by mutableStateOf(prefs.modelFingerPaint)
+        private set
+
+    fun changeModelFingerPaint(on: Boolean) {
+        modelFingerPaint = on
+        prefs.modelFingerPaint = on
+        session?.let { applyTouches(it) }
+    }
+
     var quickShapeHold by mutableStateOf(prefs.quickShapeHold)
         private set
 
@@ -1123,7 +1133,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun applyTouches(s: CanvasSession) {
-        s.setTouchSettings(pocketTouchSettings(delays, quickShapeHold))
+        s.setTouchSettings(pocketTouchSettings(delays, quickShapeHold, modelFingerPaint))
         s.setSelectionVisibility(delays.maskVisibility)
     }
 

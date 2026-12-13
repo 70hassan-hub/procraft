@@ -148,6 +148,12 @@ class PocketPluginsTest {
     }
 
     @Test
+    fun aFingerPaintsOnA3dModelOnlyWhilePrefsSaysSo() {
+        assertEquals(false, pocketTouchSettings(PocketDelays()).modelFingerPaint)
+        assertEquals(true, pocketTouchSettings(PocketDelays(), modelFinger = true).modelFingerPaint)
+    }
+
+    @Test
     fun aPanelSliderLandsOnItsStepsAndAChoiceGoesRound() {
         assertEquals(0.5f, sliderFraction(0f, 10f, 5f))
         assertEquals(4f, sliderValueAt(0f, 10f, 2f, 0.45f))

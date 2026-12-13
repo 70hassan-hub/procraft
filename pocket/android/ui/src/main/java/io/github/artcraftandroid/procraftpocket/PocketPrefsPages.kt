@@ -86,14 +86,14 @@ fun delayText(row: DelayRow, value: Float): String =
 /**
  * The phone's touches: a finger paints, two and three fingers tap to undo and redo, a held finger
  * picks a colour, three fingers swiped down open Copy & Paste, after [d]'s delays; a stroke held
- * still snaps to a shape while [shapeHold] is on.
+ * still snaps to a shape while [shapeHold] is on; a finger paints on a 3D model while [modelFinger] is.
  */
-fun pocketTouchSettings(d: PocketDelays, shapeHold: Boolean = true): TouchSettings = TouchSettings(
+fun pocketTouchSettings(d: PocketDelays, shapeHold: Boolean = true, modelFinger: Boolean = false): TouchSettings = TouchSettings(
     fingerPaint = true,
     oneFingerPan = false,
     undoTaps = true,
     rotate = true,
-    modelFingerPaint = false,
+    modelFingerPaint = modelFinger,
     drawAndHold = shapeHold,
     touch = null,
     pen = null,

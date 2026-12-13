@@ -361,6 +361,11 @@ class PocketPrefs(context: Context) {
         get() = prefs.getBoolean(QUICK_MENU, false)
         set(on) = prefs.edit().putBoolean(QUICK_MENU, on).apply()
 
+    /** A finger paints on a 3D model (Prefs' "3D painting with a finger"), off at first as on the tablet. */
+    var modelFingerPaint: Boolean
+        get() = prefs.getBoolean(MODEL_FINGER_PAINT, false)
+        set(on) = prefs.edit().putBoolean(MODEL_FINGER_PAINT, on).apply()
+
     /** QuickShape on a stroke held still (QuickMenu's "QuickShape" button turns it off and on); on at first. */
     var quickShapeHold: Boolean
         get() = prefs.getBoolean(QUICK_SHAPE_HOLD, true)
@@ -382,6 +387,7 @@ class PocketPrefs(context: Context) {
         const val QUICK_MENUS = "quick_menus"
         const val QUICK_MENU_ACTIVE = "quick_menu_active"
         const val QUICK_SHAPE_HOLD = "quickshape_hold"
+        const val MODEL_FINGER_PAINT = "model_finger_paint"
         const val PROJECT_CANVAS = "project_canvas"
         const val BRUSH_CURSOR = "brush_cursor"
         const val LIGHT_INTERFACE = "light_interface"

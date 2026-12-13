@@ -208,7 +208,7 @@ class PocketQuickActionsTest {
         assertTrue(pocketTouchSettings(PocketDelays()).drawAndHold)
         assertFalse(pocketTouchSettings(PocketDelays(), shapeHold = false).drawAndHold)
         val vm = File("$dir/PocketViewModel.kt").readText()
-        assertTrue(vm.contains("pocketTouchSettings(delays, quickShapeHold)"))
+        assertTrue(vm.contains("pocketTouchSettings(delays, quickShapeHold"))
         assertTrue(vm.contains("quickShapeHold = !quickShapeHold"))
     }
 
