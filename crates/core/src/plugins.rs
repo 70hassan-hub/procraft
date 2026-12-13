@@ -18,6 +18,8 @@ use crate::plugin_run::{Hook, Running, Stop};
 
 #[cfg(test)]
 mod doors_tests;
+#[cfg(test)]
+mod reach_tests;
 mod drawn;
 #[cfg(test)]
 mod import_path_tests;
@@ -2193,6 +2195,31 @@ impl Plugins {
     }
 }
 
+/// How much of a plugin an interface has, by the hooks and places it lacks (see `Plugins::reach`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PluginReach {
+    /// Everything it does reaches this interface.
+    All,
+    /// Some of what it does is for parts this interface lacks.
+    Part,
+    /// What it does is all for parts this interface lacks.
+    Nothing,
+}
+
+/// The rule `Plugins::reach` goes by, on a plugin's `hooks` and its actions' `places`.
+fn plugin_reach(hooks: &[Hook], lacking: &[Hook], places: &[PluginPlace], lacks_places: &[PluginPlace]) -> PluginReach {
+    let lacked = hooks.iter().filter(|h| lacking.contains(h)).count();
+    if hooks.is_empty() {
+        let placed_nowhere = !places.is_empty() && places.iter().all(|p| lacks_places.contains(p));
+        return if placed_nowhere { PluginReach::Nothing } else { PluginReach::All };
+    }
+    match lacked {
+        0 => PluginReach::All,
+        n if n == hooks.len() => PluginReach::Nothing,
+        _ => PluginReach::Part,
+    }
+}
+
 #[uniffi::export]
 impl Plugins {
     /// Nothing, and nowhere to keep a file.
@@ -2223,6 +2250,27 @@ impl Plugins {
         };
         self.overlay_v2(&mut shown);
         shown
+    }
+
+    /// How much of plugin `id` an interface has that lacks the hooks named `lacks_hooks` (as
+    /// manifests name them) and the places `lacks_places`, on or off: none when every hook it names
+    /// is lacking or, naming none, every place its actions show in is; some when only some of its
+    /// hooks are; all otherwise (an id not imported too). What an interface without some of the
+    /// app's parts says on its card, the plugin never named.
+    pub fn reach(&self, id: String, lacks_hooks: Vec<String>, lacks_places: Vec<PluginPlace>) -> PluginReach {
+        let lacking: Vec<Hook> = lacks_hooks.iter().filter_map(|name| Hook::named(name)).collect();
+        let (version, places) = {
+            let list = self.listed();
+            let Some(plugin) = list.files.iter().find(|p| p.id == id) else { return PluginReach::All };
+            (plugin.version.clone(), list.shapes.get(&id).map(|s| s.places.clone()).unwrap_or_default())
+        };
+        let hooks = self
+            .store
+            .as_deref()
+            .and_then(|store| crate::plugin_file::read_folder(&store.join(&id).join(&version), &id, &version))
+            .map(|m| m.hooks)
+            .unwrap_or_default();
+        plugin_reach(&hooks, &lacking, &places, &lacks_places)
     }
 
     /// The endings (lower case, no dot, each once) of the brush files the brush engines of the

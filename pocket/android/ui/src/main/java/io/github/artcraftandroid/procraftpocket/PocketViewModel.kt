@@ -76,6 +76,151 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the brush libraries are kept. */
     private val brushesDir = File(app.filesDir, "brushes").path
 
+    /** The plugins: the one store both interfaces use, so a switch keeps them, whether each is on and their settings. */
+    val plugins = PocketPlugins(
+        io.github.artcraftandroid.procraft.canvas.PluginStore.plugins(app),
+        io.github.artcraftandroid.procraft.canvas.PluginStore.prefs(app),
+    ) { line -> io.github.artcraftandroid.procraft.AppLog.w("import", line) }
+
+    /** Prefs › Plugins is open over Actions. */
+    var pluginsOpen by mutableStateOf(false)
+
+    /** Version 2 plugins' asks for a file (files.pick): the system's file picker (the activity sets its opener), one at a time, each answered once. */
+    val pluginFiles = io.github.artcraftandroid.procraft.canvas.PluginFilePicks<android.net.Uri> { plugin, request, uri -> answerPluginFile(plugin, request, uri) }
+
+    /** Opens the system's folder picker for a plugin's ask (the activity's), true if it opened; none while there is no activity. */
+    var openPluginFolderPicker: (() -> Boolean)? = null
+    private var pluginFolderAsk: Pair<String, ULong>? = null
+
+    init {
+        // every change: the open canvas goes by the plugins again (brush engines, layer kinds, filters, hooks)
+        plugins.changed = {
+            session?.let { s ->
+                plugins.apply(s)
+                changed()
+            }
+        }
+        plugins.plugins.usePlatform(
+            io.github.artcraftandroid.procraft.canvas.AndroidPluginPlatform(
+                wakeUp = { viewModelScope.launch { pluginsWoke() } },
+                askFolder = { plugin, request -> viewModelScope.launch { askPluginFolder(plugin, request) }; true },
+                askFile = { plugin, request, accept -> viewModelScope.launch { pluginFiles.ask(plugin, request, accept) }; true },
+            ),
+        )
+    }
+
+    /** What version 2 plugins changed off this thread: their panel, the controls they set, and the app's commands they ran (QuickMenu's). */
+    private fun pluginsWoke() {
+        plugins.ran()
+        session?.takeFailure()?.let { tell(it) }
+        for (command in plugins.plugins.takeCommands()) {
+            if (command is io.github.artcraftandroid.procraft.core.AppCommand.Quick) runQuick(command.action)
+        }
+        if (session != null) changed()
+    }
+
+    /** A plugin's action [key] run on the artwork, off the main thread (it may take seconds): Actions closes so what it does shows. */
+    fun runPluginAction(key: String) {
+        val s = session ?: return
+        panel = null
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) { runCatching { plugins.plugins.runAction(key, s) } }
+            plugins.ran()
+            s.takeFailure()?.let { tell(it) }
+            changed()
+        }
+    }
+
+    /** Row [row] of a plugin's panel touched with [value], told to it off the main thread. */
+    fun touchPluginPanel(row: Int, value: Float) {
+        val s = session ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.Default) { runCatching { plugins.plugins.panelTouched(row.toUInt(), value, s) } }
+            plugins.ran()
+            s.takeFailure()?.let { tell(it) }
+            changed()
+        }
+    }
+
+    /** Asks about the plugin file at [uri] from [from]: nothing in it runs until it is accepted; one that can't come in logs why in one line and is told. */
+    fun offerPlugin(uri: android.net.Uri, from: String = "the Plugins page's Import (picker)") {
+        val app: Application = getApplication()
+        viewModelScope.launch {
+            val most = io.github.artcraftandroid.procraft.core.pluginFileMostBytes().toLong() + 1
+            val read = withContext(Dispatchers.IO) {
+                val bytes = runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        while (out.size() < most) {
+                            val n = input.read(chunk)
+                            if (n < 0) break
+                            out.write(chunk, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                }.getOrNull()
+                val size = runCatching { app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length.takeIf { l -> l >= 0 } } }.getOrNull()
+                Triple(bytes, providedName(app, uri), size to (readHead(app, uri, 32) ?: ByteArray(0)))
+            }
+            val (bytes, name, facts) = read
+            plugins.offerFile(bytes, from) { why -> refusedLine(from, name, facts.first, facts.second, why) }?.let { tell(it) }
+            // nothing in it runs until it is accepted; a tap beside the question keeps it out
+            plugins.offer?.let { o -> alert = AlertShown(o.name, o.message, "Import", danger = false) { acceptPlugin() } }
+        }
+    }
+
+    /** Safe mode's question: start with the plugins that were running off (kept off), or as usual. */
+    private fun askSafeMode(o: io.github.artcraftandroid.procraft.core.SafeModeOffer) {
+        alert = AlertShown(
+            "Start with plugins off?", o.message, "Turn off", danger = false,
+            other = "Keep on", onOther = { plugins.answerSafeMode(false) },
+        ) { plugins.answerSafeMode(true) }
+    }
+
+    /** The plugin offered, accepted: it is imported and shows at once. */
+    fun acceptPlugin() {
+        plugins.accept()?.let { tell(it) }
+    }
+
+    /** A version 2 plugin asked for a folder (files.pick_folder): the system's folder picker, one at a time; what is picked, or nothing, always goes back. */
+    private fun askPluginFolder(plugin: String, request: ULong) {
+        if (pluginFolderAsk != null) {
+            plugins.plugins.folderPicked(plugin, request, null, "")
+            return
+        }
+        pluginFolderAsk = plugin to request
+        if (openPluginFolderPicker?.invoke() != true) pluginFolderPicked(null)
+    }
+
+    /** The folder picked at [tree] for the plugin that asked (none: cancelled): its permission kept, then granted to the plugin. */
+    fun pluginFolderPicked(tree: android.net.Uri?) {
+        val (plugin, request) = pluginFolderAsk ?: return
+        pluginFolderAsk = null
+        val app: Application = getApplication()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val kept = tree != null && runCatching { app.contentResolver.takePersistableUriPermission(tree, io.github.artcraftandroid.procraft.canvas.SystemFolders.KEPT) }.isSuccess
+                if (kept && tree != null) {
+                    plugins.plugins.folderPicked(plugin, request, tree.toString(), io.github.artcraftandroid.procraft.canvas.SystemFolders.shownName(app, tree) ?: "Folder")
+                } else {
+                    plugins.plugins.folderPicked(plugin, request, null, "")
+                }
+            }
+            plugins.read()
+        }
+    }
+
+    /** The file picked at [uri] for a plugin's ask (none: cancelled), read whole up to the most a plugin is handed, and handed to it. */
+    private fun answerPluginFile(plugin: String, request: ULong, uri: android.net.Uri?) {
+        val app: Application = getApplication()
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = uri?.let { picked -> runCatching { app.contentResolver.openInputStream(picked)?.use { io.github.artcraftandroid.procraft.canvas.PluginFilePicks.readUpTo(it) } }.getOrNull() }
+            val name = if (uri != null && bytes != null) io.github.artcraftandroid.procraft.canvas.PluginFilePicks.shownName(providedName(app, uri)) else ""
+            runCatching { plugins.plugins.filePicked(plugin, request, name, bytes) }.onFailure { Log.e(TAG, "handing a picked file to a plugin", it) }
+        }
+    }
+
     var screen by mutableStateOf<PocketScreen>(PocketScreen.Gallery)
         private set
 
@@ -513,6 +658,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         menu = null
         alert = null
         delaysOpen = false
+        pluginsOpen = false
         brushScalingOpen = false
     }
 
@@ -1584,16 +1730,17 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
      * Import, and files opened with the app: each brought in as what it is. Artworks (our packages,
      * the other app's, layered PSDs, pictures) are made new artworks at the gallery's start; a
      * palette joins the palettes; brushes wait in the app's folder for them (both interfaces') and
-     * join the library as a canvas opens, at once if one is open; a plugin is told to be added in
-     * the full interface (this one has no plugins yet). [said] hears how many couldn't be.
+     * join the library as a canvas opens, at once if one is open; a plugin is asked about (Prefs ›
+     * Plugins' question), [from] where it came from. [said] hears how many couldn't be.
      */
-    fun importFiles(uris: List<android.net.Uri>, said: (Int) -> Unit) {
+    fun importFiles(uris: List<android.net.Uri>, from: String = "Pocket's Import (picker)", said: (Int) -> Unit) {
         val context: Application = getApplication()
         viewModelScope.launch {
             val came = withContext(Dispatchers.IO) { uris.map { uri -> uri to bringIn(context, uri) } }
             items = withContext(Dispatchers.IO) { listed() }
             for ((uri, kind) in came) if (kind == FileKind.Palette) palettes.importFile(uri)
-            if (came.any { it.second == FileKind.Plugin }) tell(PLUGIN_ELSEWHERE)
+            // a plugin is asked about here, on Prefs › Plugins' question
+            came.firstOrNull { it.second == FileKind.Plugin }?.let { (uri, _) -> offerPlugin(uri, from) }
             if (came.any { it.second == FileKind.Brushes }) {
                 if (session != null) addPendingBrushes() else tell("Brushes will be added to the library when a canvas opens.")
             }
@@ -1810,6 +1957,9 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             made.first.setCloneHoldLock(true)
             made.first.useGradients(gradients)
             made.first.useColourHistory(colourHistory)
+            // started in safe mode's question (the app ended in front with plugins running): they reach the canvas once it's answered
+            val safeMode = plugins.safeModeOffer
+            if (safeMode == null) plugins.apply(made.first) else askSafeMode(safeMode)
             giveKeptColours(made.first)
             session = made.first
             // brush files brought in while no canvas was open, in either interface
@@ -1851,6 +2001,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     fun appInFront(front: Boolean) {
         if (front == inFront) return
         inFront = front
+        // what safe mode reads on the next start: plugins running while the app is in front
+        plugins.plugins.setForeground(front)
         val s = session ?: return
         s.setShown(front)
         val dir = (screen as? PocketScreen.Canvas)?.dir ?: return

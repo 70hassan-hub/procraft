@@ -722,8 +722,8 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         interfacePrefs.edit().putBoolean(LIGHT_INTERFACE, on).apply()
     }
 
-    /** The plugins, their values kept with the interface settings, and what their page draws; the folders picked for them reached through the system's document trees, files made for them in the cache first. */
-    val plugins = keptPlugins(app, interfacePrefs).also { it.useFolderAccess(SystemFolders(app), File(app.cacheDir, "folders").path) }
+    /** The plugins, their values kept with the interface settings, and what their page draws: the one store both interfaces use ([PluginStore]), so a switch to Pocket and back keeps them. */
+    val plugins = PluginStore.plugins(app)
     var pluginList by mutableStateOf(plugins.plugins())
         private set
 

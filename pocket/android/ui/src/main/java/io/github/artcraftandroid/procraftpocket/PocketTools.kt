@@ -425,7 +425,8 @@ fun actionGroups(
                 ActionRow.Plain("Flip vertical") { session?.flipCanvas(false); vm.changed() },
             ),
             listOf(ActionRow.Plain("Canvas information") { vm.openCanvasInfo() }),
-        )
+            pluginRows(vm, io.github.artcraftandroid.procraft.core.PluginPlace.CANVAS),
+        ).filter { it.isNotEmpty() }
     }
     ActionsTab.Share -> SHARE_SECTIONS.map { (header, rows) ->
         listOf<ActionRow>(ActionRow.Header(header)) + rows.map { row -> ActionRow.Plain(row.label) { shareRow(vm, session, row) } }
@@ -450,7 +451,7 @@ fun actionGroups(
             ActionRow.Slider("Motion Filtering Expression", vm.motionExpression) { vm.changeInput(expression = it) },
         ),
         listOf(ActionRow.Switch("Tip Attachment", vm.tipAttached) { vm.changeInput(tip = it) }),
-        listOf(ActionRow.Plain("Delays & Timers") { vm.delaysOpen = true }),
+        listOf(ActionRow.Plain("Delays & Timers") { vm.delaysOpen = true }, ActionRow.Plain("Plugins") { vm.pluginsOpen = true }),
         // an app carrying the full interface too: the switch to it, the artwork open taken along
         switchInterface?.let { to ->
             listOf(ActionRow.Choice("Interface", INTERFACE_CHOICES, INTERFACE_SHOWN) { if (interfaceSwitchPicked(it)) vm.leaveForSwitch(to) })

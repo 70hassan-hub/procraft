@@ -156,6 +156,8 @@ fun PocketCanvas(vm: PocketViewModel) {
         if (panel != null) PocketPanel(vm, panel)
         TextStyleSheet(vm)
         if (panel == Panel.Actions && vm.delaysOpen) DelaysSheet(vm)
+        if (panel == Panel.Actions && vm.pluginsOpen) PluginsSheet(vm)
+        vm.plugins.panel?.let { PluginPanelSheet(vm, it) }
         if (panel == Panel.Actions && vm.brushScalingOpen) BrushScalingMenu(vm)
         vm.picking?.let { EyedropperRing(it, vm) }
         if (vm.copyPasteOpen) CopyPastePanel(vm)

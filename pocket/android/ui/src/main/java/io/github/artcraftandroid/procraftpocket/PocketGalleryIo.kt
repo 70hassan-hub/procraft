@@ -103,8 +103,6 @@ fun fileKind(name: String?, head: ByteArray?): FileKind {
     }
 }
 
-/** Told for a plugin's file opened while this interface shows: it has no plugins of its own yet. */
-const val PLUGIN_ELSEWHERE = "Plugins are added in the Full interface (Actions, Prefs, Interface)."
 
 /** Whether a file's first bytes [head] are a zip's. */
 fun isZip(head: ByteArray?): Boolean = head != null && head.size >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()

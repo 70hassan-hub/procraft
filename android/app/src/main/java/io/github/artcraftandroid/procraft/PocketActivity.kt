@@ -18,6 +18,20 @@ import io.github.artcraftandroid.procraftpocket.PocketViewModel
 class PocketActivity : ComponentActivity() {
     private val vm: PocketViewModel by viewModels()
 
+    // a folder or a file a plugin asked for (files.pick_folder, files.pick): the system's pickers, their answers back to the model
+    private val pluginFolderPicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        vm.pluginFolderPicked(tree)
+    }
+    private val pluginFolderOpener: () -> Boolean = {
+        runCatching { pluginFolderPicker.launch(null) }.onFailure { AppLog.e("ProCraft", "opening the folder picker for a plugin", it) }.isSuccess
+    }
+    private val pluginFilePicker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        vm.pluginFiles.picked(uri)
+    }
+    private val pluginFileOpener: (Array<String>) -> Boolean = { types ->
+        runCatching { pluginFilePicker.launch(types) }.onFailure { AppLog.e("ProCraft", "opening the file picker for a plugin", it) }.isSuccess
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // the log's file first, as the full interface starts it
@@ -25,11 +39,19 @@ class PocketActivity : ComponentActivity() {
         // the interface reaches under the system bars and keeps clear of them by their insets
         enableEdgeToEdge()
         val model = vm
+        model.openPluginFolderPicker = pluginFolderOpener
+        model.pluginFiles.opener = pluginFileOpener
         setContent {
             PocketRoot(model) { dir -> InterfaceSwitch.switch(this, InterfaceChoice.FULL, dir) }
         }
         // made again (turned, or the system ended the app meanwhile), what it was started with was done
         if (savedInstanceState == null) takeIn(intent)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (vm.openPluginFolderPicker === pluginFolderOpener) vm.openPluginFolderPicker = null
+        if (vm.pluginFiles.opener === pluginFileOpener) vm.pluginFiles.opener = null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -58,9 +80,10 @@ class PocketActivity : ComponentActivity() {
             Intent.ACTION_SEND -> androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
             else -> null
         } ?: return
+        val from = if (intent.action == Intent.ACTION_SEND) "another app's Share" else "another app's Open with"
         intent.action = null
         // brought in as Pocket's own Import does: an artwork to the gallery, brushes to the library,
-        // a palette to the palettes
-        vm.importFiles(listOf(uri)) { failed -> if (failed > 0) vm.tell("A file couldn't be imported.") }
+        // a palette to the palettes, a plugin asked about here
+        vm.importFiles(listOf(uri), from) { failed -> if (failed > 0) vm.tell("A file couldn't be imported.") }
     }
 }

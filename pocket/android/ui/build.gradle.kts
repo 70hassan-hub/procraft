@@ -28,7 +28,7 @@ android {
 /**
  * The tablet app's helpers this module compiles too (under android/app/src/main/java), taken by
  * name: what a pointer is (pen, finger, palm) and how a pen leans, how a Reference window reads a
- * picture, the interface's own icons, hue, saturation and brightness, how a picture's colours go
+ * picture, the interface's own icons, the plugin store, hue, saturation and brightness, how a picture's colours go
  * to a palette, and how an animation becomes a video (its frames turned to the encoder's colours
  * and read back; its warnings go to Pocket's own AppLog). Compiled here, where the phone screens use them, as
  * some are internal to the module holding them.
@@ -45,6 +45,11 @@ val sharedFromApp = listOf(
     "io/github/artcraftandroid/procraft/canvas/KeptSecond.kt",
     "io/github/artcraftandroid/procraft/canvas/PendingBrushes.kt",
     "io/github/artcraftandroid/procraft/gallery/Palette.kt",
+    // the one plugin store both interfaces use, and how plugins reach the system (files, folders, the network)
+    "io/github/artcraftandroid/procraft/canvas/Plugins.kt",
+    "io/github/artcraftandroid/procraft/canvas/SystemFolders.kt",
+    "io/github/artcraftandroid/procraft/canvas/AndroidPluginPlatform.kt",
+    "io/github/artcraftandroid/procraft/canvas/PluginFilePicks.kt",
 )
 
 androidComponents {
