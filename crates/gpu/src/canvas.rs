@@ -198,6 +198,14 @@ const DRY_LEAST: u64 = 16 << 20;
 /// until its driver took the device. A GPU fast enough for [`WORK_AT_ONCE`] is cut as ever.
 const PIECE_MOST_MS: f64 = 50.0;
 const PIECE_LEAST: u64 = 1 << 20;
+/// The least work of a stroke's textures a render lays however slow the GPU was last seen at it,
+/// where the rate is as seen (not a test's): what a piece holds at least. A rate is seen over all
+/// of a render's while, and where a render's own while is longer than its share of the GPU (a
+/// tablet's Mali-G68 on OpenGL ES drawing a big brush built up by its rule: 200 ms and more a
+/// frame however little it laid), a render that laid one stamp (a stroke's first) was seen at a
+/// few work a millisecond, the share by it came to less than a stamp, and every render after laid
+/// one stamp, seen as slow again: thousands of stamps a frame waiting, each frame walking them all.
+const DRY_FLOOR: u64 = PIECE_LEAST;
 
 /// What a render that showed the canvas laid of strokes' stamps, as work (see [`stamp_work`]): paint
 /// laid in place, and the rest (stamps in a stroke's textures, a second's, a stroke laid again);
@@ -330,6 +338,24 @@ impl Seen {
         }
         let beside = sww / swt;
         if beside.is_finite() { beside.clamp(rate, rate * SEEN_RATE_MOST).min(twice) } else { rate }
+    }
+}
+
+/// The most work of a kind of a stroke's stamps the GPU was seen to keep up with beside a render's
+/// own while (`kept` so far), after a look at the renders in `seen`: the most one of them laid that
+/// was seen done no more than [`PACED_MOST_MS`] later than one of half its work or less took (the
+/// work between them took the GPU no longer than a share). Where a render's own while is longer than
+/// a share, nothing is ever seen done within one of a render's beginning (see [`kept_up_after`]),
+/// and a render that laid little (a stroke's first stamp) left the renders after with its rate
+/// alone. Lowered only by the newest render, where it laid at least half of what is kept and took
+/// two shares longer than the quickest kept: to half its work.
+fn kept_beside_after(kept: u64, seen: &Seen) -> u64 {
+    let proven = |&(w, t): &(u64, f64)| seen.0.iter().any(|&(lw, lt)| lw <= w / 2 && t <= lt + PACED_MOST_MS);
+    let kept = seen.0.iter().filter(|s| proven(s)).map(|&(w, _)| w).fold(kept, u64::max);
+    let quickest = seen.0.iter().map(|&(_, t)| t).fold(f64::INFINITY, f64::min);
+    match seen.0.back() {
+        Some(&(w, t)) if w >= kept / 2 && w <= kept && t > quickest + 2.0 * PACED_MOST_MS => kept.min(w / 2),
+        _ => kept,
     }
 }
 
@@ -4617,6 +4643,9 @@ pub struct Canvas {
     /// seen to keep up with (see [`kept_up_after`]); the brush and the size it was seen with, and
     /// since when (renders begun before tell nothing of it); and whether renders go by it.
     kept_up: (u64, u64),
+    /// What the GPU was seen to keep up with of a stroke's textures' stamps beside a render's own
+    /// while (see [`kept_beside_after`]), for the brush and size [`Canvas::kept_up`] is for.
+    kept_beside: u64,
     kept_up_with: Option<(StrokeStyle, Option<f32>)>,
     kept_up_since: std::time::Instant,
     keeps_up_proven: bool,
@@ -5201,6 +5230,7 @@ impl Canvas {
             dry_laid_most: 0,
             kept_up: (0, 0),
             kept_up_with: None,
+            kept_beside: 0,
             kept_up_since: std::time::Instant::now(),
             keeps_up_proven: true,
             paced_spent_most: 0.0,
@@ -5937,10 +5967,8 @@ impl Canvas {
     pub fn begin_stroke(&mut self, layer: LayerId, style: StrokeStyle) {
         self.end_stroke();
         self.drawn_replaced = false;
-        // (another brush's renders tell nothing of how this one's work goes beside a render's own)
-        self.in_place_seen = Seen::default();
-        self.dry_seen = Seen::default();
-        // (nor do its rates tell how fast this one's work goes, until one of its renders is done)
+        // (another brush's rates tell nothing of how fast this one's work goes, until one of its
+        // renders is done)
         let brush = StrokeStyle { color: [0.0; 3], opacity: 0.0, ..style };
         if self.rated_style.replace(brush).is_some_and(|was| was != brush) {
             self.rates_unproven();
@@ -7207,6 +7235,10 @@ impl Canvas {
     fn rates_unproven(&mut self) {
         self.in_place_unproven = self.in_place_rate.is_some();
         self.dry_unproven = self.dry_rate.is_some();
+        // (nor do its renders tell how this one's work goes beside a render's own while: kept over
+        // the strokes of one brush at one size, whose short strokes never came to three renders)
+        self.in_place_seen = Seen::default();
+        self.dry_seen = Seen::default();
         (self.in_place_sent, self.dry_sent) = (None, None);
     }
 
@@ -7411,6 +7443,7 @@ impl Canvas {
             let (ms, done) = (at.elapsed().as_secs_f64() * 1000.0, self.dry_sent.is_none());
             if done {
                 self.dry_seen.add(work, ms);
+                self.kept_beside = kept_beside_after(self.kept_beside, &self.dry_seen);
                 self.dry_unproven = false;
             }
             if at >= self.kept_up_since {
@@ -7424,7 +7457,7 @@ impl Canvas {
             Some(rate) if shown && self.dry_paced => {
                 let set = self.dry_rate_set.is_some();
                 let beside = if set { rate } else { self.dry_seen.rate_beside(rate) };
-                let least = self.least_share(DRY_LEAST, Some(beside), set).max(self.kept_up_floor(false));
+                let least = self.least_share(DRY_LEAST, Some(beside), set).max(self.dry_floor());
                 paced_most(rate, queued, self.dry_held, least)
             }
             _ => u64::MAX,
@@ -9666,6 +9699,18 @@ impl Canvas {
         if self.keeps_up_proven && !set { kept } else { 0 }
     }
 
+    /// What a render lays of a stroke's textures' stamps whatever the last sighting's rate says:
+    /// what the GPU was seen to keep up with, within a share of a render's beginning (see
+    /// [`Canvas::kept_up_floor`]) or beside a render's own while (see [`kept_beside_after`]), and
+    /// [`DRY_FLOOR`] at least. None by a rate a test set.
+    fn dry_floor(&self) -> u64 {
+        if self.keeps_up_proven && self.dry_rate_set.is_none() {
+            self.kept_up.1.max(self.kept_beside).max(DRY_FLOOR)
+        } else {
+            0
+        }
+    }
+
     /// What the GPU was seen to keep up with (see [`kept_up_after`]) is forgotten as a stroke of
     /// another brush, or of this one at another size, comes to be laid: its stamps may cost the
     /// GPU more a pixel, and the renders begun before it tell nothing of them. (A colour costs
@@ -9677,6 +9722,7 @@ impl Canvas {
         if self.kept_up_with != Some(with) {
             self.kept_up_with = Some(with);
             self.kept_up = (0, 0);
+            self.kept_beside = 0;
             self.kept_up_since = std::time::Instant::now();
         }
     }
@@ -10035,7 +10081,7 @@ impl Canvas {
                 let least = self.least_share(DRY_LEAST, dry_beside, self.dry_rate_set.is_some());
                 let past_both = spent_ms > 0.0
                     && spent_ms + ms > PACED_MOST_MS
-                    && dry_laid.saturating_add(work) > least.max(self.kept_up_floor(false))
+                    && dry_laid.saturating_add(work) > least.max(self.dry_floor())
                     && (dry_laid > 0 || least == DRY_LEAST);
                 if past_own || past_both {
                     let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
@@ -20661,6 +20707,83 @@ mod tests {
             assert!(longest <= 2.5 * PACED_MOST_MS, "a render's stamps took {longest:.0} ms of the GPU");
             assert!(worst > 1000.0, "kept up with stamps too slow?");
         }
+    }
+
+    /// Renders longer than a share of the GPU whatever they lay (220 ms of their own: a tablet's
+    /// Mali-G68 on OpenGL ES, a big brush built up by its rule) don't hold a stroke to a stamp a
+    /// frame, on a model of the canvas's renders: six strokes of four frames, each beginning with
+    /// one stamp (2k work) and bringing 6000 a frame after, the GPU getting through 100k work a ms.
+    /// By the rates alone (as it was: the renders kept forgotten at each stroke) the first stamp's
+    /// rate, 9 work a ms, held every render after to one stamp, 108,000 left waiting at the end;
+    /// now a render lays `DRY_FLOOR` at least and what the GPU was seen to keep up with beside a
+    /// render's own while (see `kept_beside_after`), and no render's stamps take much more than a
+    /// share. Printed: the fewest stamps a frame after a stroke's first laid, the stamps left
+    /// waiting, the longest a render's stamps took the GPU.
+    #[test]
+    fn a_render_longer_than_its_share_doesn_t_hold_a_stroke_to_a_stamp_a_frame() {
+        use super::{
+            DRY_FLOOR, DRY_LEAST, PACED_MOST_MS, Seen, kept_beside_after, least_within, paced_most, seen_rate,
+        };
+        let seen_of = |renders: &[(u64, f64)]| {
+            let mut seen = Seen::default();
+            renders.iter().for_each(|&(w, t)| seen.add(w, t));
+            seen
+        };
+        // done within a share of a far lighter render's while: kept up with
+        assert_eq!(kept_beside_after(0, &seen_of(&[(2_000, 220.0), (1 << 20, 230.0)])), 1 << 20);
+        // later than that, or no lighter render to tell a render's own while by: nothing told
+        assert_eq!(kept_beside_after(0, &seen_of(&[(2_000, 220.0), (1 << 20, 400.0)])), 0);
+        assert_eq!(kept_beside_after(0, &seen_of(&[(1 << 20, 230.0), (1 << 20, 230.0)])), 0);
+        // a light render lowers nothing; one of what is kept, two shares late, halves it
+        assert_eq!(kept_beside_after(16 << 20, &seen_of(&[(2_000, 220.0), (2_000, 900.0)])), 16 << 20);
+        assert_eq!(kept_beside_after(16 << 20, &seen_of(&[(2_000, 220.0), (16 << 20, 600.0)])), 8 << 20);
+
+        const STAMP: u64 = 2_000;
+        let model = |floored: bool| -> (u64, u64, f64) {
+            let (mut rate, mut seen, mut kept) = (None::<f64>, Seen::default(), 0u64);
+            let (mut waiting, mut held) = (0u64, 0u64);
+            let (mut fewest, mut longest) = (u64::MAX, 0.0f64);
+            for _stroke in 0..6 {
+                if !floored {
+                    seen = Seen::default();
+                }
+                for frame in 0..4 {
+                    waiting += if frame == 0 { 1 } else { 6_000 };
+                    let queued = waiting * STAMP;
+                    let most = match rate {
+                        None => u64::MAX,
+                        Some(r) => {
+                            let least = least_within(DRY_LEAST, Some(seen.rate_beside(r)));
+                            let least = if floored { least.max(kept).max(DRY_FLOOR) } else { least };
+                            paced_most(r, queued, held, least)
+                        }
+                    };
+                    // (whole stamps, the first whatever it costs)
+                    let n = (most / STAMP).max(1).min(waiting);
+                    waiting -= n;
+                    held = waiting * STAMP;
+                    let work_ms = (n * STAMP) as f64 / 100_000.0;
+                    longest = longest.max(work_ms);
+                    if frame > 0 {
+                        fewest = fewest.min(n);
+                    }
+                    rate = Some(seen_rate(n * STAMP, 220.0 + work_ms));
+                    seen.add(n * STAMP, 220.0 + work_ms);
+                    kept = kept_beside_after(kept, &seen);
+                }
+            }
+            (fewest, waiting, longest)
+        };
+        let (before, now) = (model(false), model(true));
+        println!(
+            "renders of 220 ms of their own: {} stamps a frame at the fewest before, {} left waiting; now {} a frame, \
+             {} left, the longest render's stamps {:.0} ms of the GPU",
+            before.0, before.1, now.0, now.1, now.2
+        );
+        assert!(before.0 <= 2 && before.1 > 100_000, "the rates alone kept up? {before:?}");
+        assert!(now.0 >= DRY_FLOOR / STAMP - 1, "a frame laid {} stamps", now.0);
+        assert!(now.1 < before.1 / 10, "{} stamps left waiting", now.1);
+        assert!(now.2 <= 1.5 * PACED_MOST_MS, "a render's stamps took {:.0} ms of the GPU", now.2);
     }
 
     /// What the GPU was seen to keep up with is laid whatever the last sighting's rate says (see
