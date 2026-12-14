@@ -434,33 +434,108 @@ impl<W: std::io::Write> ZipWriter<W> {
     }
 }
 
-/// The CRC-32 zip uses.
+/// The CRC-32 zip uses, eight bytes at a time (an undo history's tens of megabytes, checked as an
+/// artwork opens, took a byte at a time a while).
 pub fn crc32(data: &[u8]) -> u32 {
-    const fn table() -> [u32; 256] {
-        let mut t = [0u32; 256];
-        let mut i = 0;
-        while i < 256 {
-            let mut c = i as u32;
-            let mut k = 0;
-            while k < 8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-                k += 1;
-            }
-            #[allow(clippy::indexing_slicing)] // const evaluation: i is below 256
-            {
-                t[i] = c;
-            }
-            i += 1;
-        }
-        t
+    let t = |k: usize, i: u32| CRC_TABLES.get(k).and_then(|row| row.get((i & 0xFF) as usize)).copied().unwrap_or(0);
+    let mut c = !0u32;
+    let (words, rest) = data.as_chunks::<8>();
+    for &[a0, a1, a2, a3, b0, b1, b2, b3] in words {
+        let lo = u32::from_le_bytes([a0, a1, a2, a3]) ^ c;
+        let hi = u32::from_le_bytes([b0, b1, b2, b3]);
+        c = t(7, lo)
+            ^ t(6, lo >> 8)
+            ^ t(5, lo >> 16)
+            ^ t(4, lo >> 24)
+            ^ t(3, hi)
+            ^ t(2, hi >> 8)
+            ^ t(1, hi >> 16)
+            ^ t(0, hi >> 24);
     }
-    const TABLE: [u32; 256] = table();
-    !data.iter().fold(!0u32, |c, &b| TABLE.get(usize::from((c as u8) ^ b)).copied().unwrap_or(0) ^ (c >> 8))
+    for &b in rest {
+        c = t(0, c ^ u32::from(b)) ^ (c >> 8);
+    }
+    !c
 }
+
+/// The CRC-32's tables: a byte's, and those of a byte followed by one to seven zero bytes.
+const CRC_TABLES: [[u32; 256]; 8] = {
+    let mut t = [[0u32; 256]; 8];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            k += 1;
+        }
+        #[allow(clippy::indexing_slicing)] // const evaluation: i is below 256
+        {
+            t[0][i] = c;
+        }
+        i += 1;
+    }
+    let mut i = 0;
+    while i < 256 {
+        let mut k = 1;
+        while k < 8 {
+            #[allow(clippy::indexing_slicing)] // const evaluation: k is below 8, i below 256
+            {
+                let c = t[k - 1][i];
+                t[k][i] = t[0][(c & 0xFF) as usize] ^ (c >> 8);
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+    t
+};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The CRC-32 a byte at a time, as it was worked out, to hold the quicker one to.
+    fn crc32_byte_by_byte(data: &[u8]) -> u32 {
+        !data.iter().fold(!0u32, |c, &b| CRC_TABLES[0][usize::from((c as u8) ^ b)] ^ (c >> 8))
+    }
+
+    /// Eight bytes at a time, the CRC-32 is the one zip's readers check, at every length and
+    /// starting place.
+    #[test]
+    fn crc32_eight_bytes_at_a_time_is_zip_s() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b""), 0);
+        let bytes: Vec<u8> = (0..300u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
+        for from in 0..9 {
+            for len in 0..bytes.len() - from {
+                let part = &bytes[from..from + len];
+                assert_eq!(crc32(part), crc32_byte_by_byte(part), "{from} + {len}");
+            }
+        }
+    }
+
+    /// 16 MB checked at least twice as fast as a byte at a time, the fastest of three rounds each.
+    /// Run in release for the numbers that matter:
+    /// `cargo test -p procraft-engine --release zip::tests::crc32_of_megabytes -- --nocapture`
+    #[test]
+    fn crc32_of_megabytes_is_twice_as_quick_as_a_byte_at_a_time() {
+        let bytes: Vec<u8> = (0..16usize << 20).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        let best = |f: &dyn Fn() -> u32| {
+            (0..3)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    std::hint::black_box(f());
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        assert_eq!(crc32(&bytes), crc32_byte_by_byte(&bytes));
+        let quick = best(&|| crc32(&bytes));
+        let slow = best(&|| crc32_byte_by_byte(&bytes));
+        println!("16 MB checked in {quick:.1} ms, a byte at a time {slow:.1} ms");
+        assert!(quick * 2.0 <= slow, "{quick:.1} ms against {slow:.1} ms a byte at a time");
+    }
 
     #[test]
     fn entries_round_trip() {

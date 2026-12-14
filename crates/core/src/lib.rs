@@ -127,6 +127,8 @@ mod memory_tests;
 mod modes;
 mod named_layouts;
 mod odd_strokes;
+#[cfg(test)]
+mod open_cost_tests;
 mod open_marks;
 #[cfg(test)]
 mod open_memory_tests;
@@ -3059,6 +3061,24 @@ std::thread_local! {
     pub(crate) static AFTER_LAYER_PUT: std::cell::RefCell<Option<AfterLayerPut>> = const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// How many layers the last canvas made on this thread from opened layers read at once, at the
+    /// most (see [`canvas_of_opened`]).
+    pub(crate) static MOST_READ_AT_ONCE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs its closure as it is dropped: a reader's count let go however its reading ends.
+#[cfg(test)]
+struct Finally<F: FnMut()>(F);
+
+#[cfg(test)]
+impl<F: FnMut()> Drop for Finally<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
 /// What [`canvas_of_opened`] makes: the canvas, each layer's hash as read, and the layers that
 /// couldn't be read (they show empty).
 type MadeCanvas =
@@ -3102,7 +3122,19 @@ fn canvas_of_opened(
         // none is likely to be let go (one that is is read back then)
         let layers_bytes = ids.len() as u64 * u64::from(w) * u64::from(h) * 4;
         let copying = budget > 0 && layers_bytes.saturating_mul(2) >= budget;
+        // (how many are read at once, at the most: for tests)
+        #[cfg(test)]
+        let reading = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
         let decode = |i: usize| {
+            #[cfg(test)]
+            {
+                use std::sync::atomic::Ordering::SeqCst;
+                reading.1.fetch_max(reading.0.fetch_add(1, SeqCst) + 1, SeqCst);
+            }
+            #[cfg(test)]
+            let _read = Finally(|| {
+                reading.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            });
             opened(i).map(|layer| {
                 layer.pixels(w, h).map(|px| {
                     let hash = project::pixels_hash(&px);
@@ -3178,6 +3210,8 @@ fn canvas_of_opened(
             }
             true
         });
+        #[cfg(test)]
+        MOST_READ_AT_ONCE.set(reading.1.load(std::sync::atomic::Ordering::SeqCst));
         if let Some(e) = failed {
             return Err(e);
         }
@@ -3218,12 +3252,23 @@ fn canvas_of_opened(
 }
 
 /// How many layers `width` × `height` an artwork being opened holds decoded at once (being
-/// decoded, or waiting to go up): an eighth of the textures' `budget` at most, one at least, and
-/// no more than a few readers keep busy.
+/// decoded, or waiting to go up), no more than a few readers keep busy: an eighth of the textures'
+/// `budget`, or half the memory the system has free beside the canvas at its budget (where it says
+/// what it has free), whichever holds more; two at least (one read while the one before goes up)
+/// unless the memory free has no room beside the canvas for the second. One at a time, as an
+/// eighth of a tablet's budget held for a big canvas, each layer's reading, checking and packing
+/// waited for the one before it to go up, on one thread (seconds for 20 layers of 3000 × 4000,
+/// #564).
 fn layers_at_once(budget: u64, width: u32, height: u32) -> usize {
     const MOST: usize = 6;
     let per = (u64::from(width) * u64::from(height) * 4).max(1);
-    if budget == 0 { MOST } else { usize::try_from(budget / 8 / per).unwrap_or(MOST).clamp(1, MOST) }
+    if budget == 0 {
+        return MOST;
+    }
+    let own = budget / 8 / per;
+    let canvas = budget.saturating_add(crate::layers::CANVAS_LAYERS.saturating_mul(per));
+    let beside = crate::device::memory_to_spare().map_or(1, |spare| spare.saturating_sub(canvas) / 2 / per);
+    usize::try_from(own.max(beside.saturating_add(1).min(MOST as u64))).unwrap_or(MOST).clamp(1, MOST)
 }
 
 /// A canvas being painted: the document, the brush, the input and the renderer.
