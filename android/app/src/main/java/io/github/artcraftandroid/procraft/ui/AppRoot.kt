@@ -33,6 +33,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +71,7 @@ private fun Screens(vm: CanvasViewModel, keptClear: Clearance) {
     androidx.compose.runtime.CompositionLocalProvider(LocalSolidPanels provides vm.layoutLook.on) { ScreensShown(vm, keptClear) }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun ScreensShown(vm: CanvasViewModel, keptClear: Clearance) {
     if (vm.screen == Screen.GALLERY) {
@@ -169,7 +171,16 @@ private fun ScreensShown(vm: CanvasViewModel, keptClear: Clearance) {
             if (Pc.sideBarShift.value != clearOfCutouts.sideShift) Pc.sideBarShift = clearOfCutouts.sideShift.dp
             // fitting the canvas inside the interface keeps clear of the bars where they now are
             androidx.compose.runtime.LaunchedEffect(clearOfCutouts) { vm.applyFitInsets() }
-            AndroidView(factory = { CanvasSurfaceView(it, vm) }, modifier = Modifier.fillMaxSize())
+            // a touch the canvas joins late (the modify button held, then the canvas touched) never
+            // comes through the view holding it: the canvas takes its part from here (a touch that
+            // begins on the canvas goes on coming through that view, this saying no to it)
+            AndroidView(
+                factory = { CanvasSurfaceView(it, vm) },
+                modifier = Modifier.fillMaxSize().pointerInteropFilter { e ->
+                    vm.canvasJoined?.invoke(e)
+                    false
+                },
+            )
             // the drawing guide is the canvas's: under every bar and panel
             GuideOverlay(vm)
             if (vm.transforming) TransformOverlay(vm)

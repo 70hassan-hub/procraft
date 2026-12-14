@@ -619,15 +619,29 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     /** Touches passed on by what covers the canvas (the guide editor), in the canvas's own place. */
     private val passedTouch: (MotionEvent) -> Boolean = { e -> onTouchEvent(e) }
 
+    /** A touch the canvas joins late (□ + Touch, □ + Pen), its own pointers' part only. */
+    private val joined = JoinedTouch()
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        joined.handed(e.actionMasked)
+        return super.dispatchTouchEvent(e)
+    }
+
+    /** The events of the canvas's place on the screen, for a touch it joins late (see [JoinedTouch]). */
+    private val joinedTouch: (MotionEvent) -> Unit = { e -> joined.heard(e) { onTouchEvent(it) } }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         vm.penKeyHeard = penKeyHeard
         vm.canvasTouch = passedTouch
+        vm.canvasJoined = joinedTouch
     }
 
     override fun onDetachedFromWindow() {
         if (vm.penKeyHeard === penKeyHeard) vm.penKeyHeard = null
         if (vm.canvasTouch === passedTouch) vm.canvasTouch = null
+        if (vm.canvasJoined === joinedTouch) vm.canvasJoined = null
+        joined.forget()
         letGoTouches()
         super.onDetachedFromWindow()
     }

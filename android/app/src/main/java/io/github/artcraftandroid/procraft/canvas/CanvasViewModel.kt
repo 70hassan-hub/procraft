@@ -4533,6 +4533,13 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     var canvasTouch: ((android.view.MotionEvent) -> Boolean)? = null
 
     /**
+     * The canvas view's input for a touch it joins late (see [JoinedTouch]): one whose first
+     * pointer went down elsewhere (holding the modify button), which the view holding the canvas
+     * never passes on.
+     */
+    var canvasJoined: ((android.view.MotionEvent) -> Unit)? = null
+
+    /**
      * Hides the system's bars again (set by the activity). A drag down from the top bar can show
      * them for a moment, and a second drag while they show would pull the notification shade
      * instead of the colour.

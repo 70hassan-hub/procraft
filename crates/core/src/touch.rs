@@ -6338,6 +6338,45 @@ mod tests {
     }
 
     #[test]
+    fn the_modify_button_held_a_finger_does_touch_and_the_pen_does_pen() {
+        // as the canvas hears a touch it joins with the button held (#567): its pointers told
+        // first, then its landing, moves and lift; a finger does what □ + Touch is set to, the pen
+        // what □ + Pen is, each by its own setting
+        let picks = |out: &[TouchCommand]| out.iter().any(|c| matches!(c, TouchCommand::Pick { .. }));
+        for (kind, touch, pen) in [
+            (PointerKind::Finger, Some(GestureAction::Eyedropper), None),
+            (PointerKind::Stylus, None, Some(GestureAction::Eyedropper)),
+        ] {
+            let s = session();
+            s.set_touch_settings(TouchSettings { modify_touch: touch, modify_pen: pen, ..TouchSettings::default() });
+            s.set_modify_held(true);
+            s.touch_pointers(vec![7]);
+            let out = s.touch_down(7, kind, at(100.0, 120.0, 0.0));
+            assert!(out.contains(&TouchCommand::Pick { x: 100.0, y: 120.0 }), "{kind:?}: {out:?}");
+            let out = s.touch_move(7, at(140.0, 120.0, 30.0));
+            assert!(out.contains(&TouchCommand::Pick { x: 140.0, y: 120.0 }), "{kind:?}: {out:?}");
+            assert!(s.touch_up(7, at(140.0, 120.0, 60.0)).contains(&TouchCommand::PickDone), "{kind:?}");
+            // a touch used the button: its tap does nothing
+            assert!(s.set_modify_held(false), "{kind:?}");
+        }
+        // the other kind's setting never stands in: the button held, a finger with only □ + Pen
+        // set, and the pen with only □ + Touch, pick nothing
+        for (kind, touch, pen) in [
+            (PointerKind::Finger, None, Some(GestureAction::Eyedropper)),
+            (PointerKind::Stylus, Some(GestureAction::Eyedropper), None),
+        ] {
+            let s = session();
+            s.set_touch_settings(TouchSettings { modify_touch: touch, modify_pen: pen, ..TouchSettings::default() });
+            s.set_modify_held(true);
+            s.touch_pointers(vec![7]);
+            assert!(!picks(&s.touch_down(7, kind, at(100.0, 120.0, 0.0))), "{kind:?}");
+            assert!(!picks(&s.touch_move(7, at(140.0, 120.0, 30.0))), "{kind:?}");
+            s.touch_up(7, at(140.0, 120.0, 60.0));
+            assert!(!s.set_modify_held(false), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn the_loupe_sits_on_a_pens_tip_and_clear_above_a_finger() {
         let s = session();
         // the modify button tapped, the next touch picks: a finger's loupe above it, a pen's on its tip
