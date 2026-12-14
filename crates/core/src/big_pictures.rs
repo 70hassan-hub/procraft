@@ -150,6 +150,14 @@ pub(crate) fn reached_by(brush: &Brush) -> Vec<Big> {
     reached_at(brush, 1.0)
 }
 
+/// The big pictures `brush` (and its second) reaches at size `size` (the size slider's, 0..1),
+/// and those it reaches only at a greater size.
+pub(crate) fn reached_now_and_later(brush: &Brush, size: f32) -> (Vec<Big>, Vec<Big>) {
+    let now = reached_at(brush, size);
+    let later = reached_by(brush).into_iter().filter(|big| !now.iter().any(|n| n.id == big.id)).collect();
+    (now, later)
+}
+
 /// The big pictures `brush` (and its second) reads at size `size` (the size slider's, 0..1).
 pub(crate) fn reached_at(brush: &Brush, size: f32) -> Vec<Big> {
     let second = brush.secondary.as_deref().map(|b| b.clone().as_second());

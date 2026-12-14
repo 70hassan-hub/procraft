@@ -74,8 +74,9 @@ fn use_brush(s: &CanvasSession, name: &str, size: f32) -> bool {
     if !s.select_brush(set, index) {
         return false;
     }
-    // its big pictures made (off this thread), as they would be by the time a hand draws (made
-    // aside, once their making has begun)
+    s.set_brush_size(size);
+    // its big pictures for that size made (off this thread), as they would be by the time a hand
+    // draws (made aside, once their making has begun: a brush chosen makes those its size reaches)
     if crate::big_pictures::ASIDE.with(std::cell::Cell::get) {
         let asked = Instant::now();
         while crate::big_pictures::big_pictures_left() == 0 && asked.elapsed() < Duration::from_secs(1) {
@@ -83,7 +84,6 @@ fn use_brush(s: &CanvasSession, name: &str, size: f32) -> bool {
         }
     }
     crate::big_pictures::wait_for_big_pictures(Duration::from_secs(60));
-    s.set_brush_size(size);
     true
 }
 

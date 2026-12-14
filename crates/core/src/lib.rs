@@ -35,6 +35,8 @@ mod big_stamp_tests;
 mod blank_grain_tests;
 mod blend_wheel;
 #[cfg(test)]
+mod brush_choice_tests;
+#[cfg(test)]
 mod brush_cost_tests;
 mod brush_files;
 mod brush_hold;
@@ -1585,13 +1587,20 @@ impl State {
     }
 
     /// The current tool's brush chosen: its big pictures (and its second's) that it reaches at its
-    /// most size read in, off this thread (made before any other, if they aren't yet), and a brush
-    /// file's own images at their own size read from their files, so that its first stroke has
-    /// them (see `big_pictures.rs`).
+    /// most size read in, off this thread, those it reaches at its size now made before any other
+    /// if they aren't yet (the rest are made once its size or a stroke reaches them, see
+    /// [`State::big_pictures_for_size`]), and a brush file's own images at their own size read from
+    /// their files, so that its first stroke has them (see `big_pictures.rs`).
     pub(crate) fn load_brush_pictures(&mut self) {
         self.wet_pictures = Default::default();
         let brush = self.brush(self.tool);
-        crate::big_pictures::load(crate::big_pictures::reached_by(brush), true);
+        // made at every first choice as far as its most size reached, a brush's pictures kept every
+        // core busy for a second or more (the library stuttered meanwhile, #558): those only a
+        // greater size reaches wait for it
+        let size = self.sliders(self.tool).size;
+        let (now, later) = crate::big_pictures::reached_now_and_later(brush, size);
+        crate::big_pictures::load(now, true);
+        crate::big_pictures::load(later, false);
         let fulls: Vec<procraft_engine::brush::FullGrain> = std::iter::once(brush)
             .chain(brush.secondary.as_deref())
             .flat_map(|b| [b.grain_file_now().and_then(|f| f.full.as_ref()), b.shape_file_now().map(|f| &f.full)])
@@ -1600,6 +1609,21 @@ impl State {
             .collect();
         for full in &fulls {
             drop(self.grain_store.pixels(full));
+        }
+    }
+
+    /// The current tool's size slider moved from `was`: the brush's big pictures it reaches now and
+    /// didn't at `was` made before any other, if they aren't yet (see
+    /// [`State::load_brush_pictures`]), so that a stroke at the new size has them.
+    pub(crate) fn big_pictures_for_size(&self, was: f32) {
+        let size = self.shown_sliders().size;
+        if size <= was {
+            return;
+        }
+        let brush = self.brush(if self.pencil { ToolKind::Paint } else { self.tool });
+        let now = crate::big_pictures::reached_at(brush, size);
+        if now.len() > crate::big_pictures::reached_at(brush, was).len() {
+            crate::big_pictures::load(now, true);
         }
     }
 
@@ -4779,7 +4803,13 @@ impl CanvasSession {
     /// The current tool's size slider, 0..1.
     pub fn set_brush_size(&self, slider: f32) {
         if slider.is_finite() {
-            self.shared.lock().sliders_mut().size = slider.clamp(0.0, 1.0);
+            let mut st = self.shared.lock();
+            let was = st.shown_sliders().size;
+            st.sliders_mut().size = slider.clamp(0.0, 1.0);
+            // (not while cloning: the slider is the clone brush's own)
+            if !st.cloning {
+                st.big_pictures_for_size(was);
+            }
         }
     }
 
