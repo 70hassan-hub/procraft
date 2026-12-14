@@ -695,7 +695,7 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 // (told each time: a session opened meanwhile knows it too); a hand already down is set aside
                 session?.setTouchPenHovering(true)?.let(::obey)
-                hoverPen = io.github.artcraftandroid.procraft.core.CursorPen(e.getOrientation(0), 0f)
+                hoverPen = io.github.artcraftandroid.procraft.core.CursorPen(penWay(wayKnown(e), e.getOrientation(0)), 0f)
                 hoverHeight = penHeight(e)
                 hovered(Offset(e.x, e.y), hoverHeight)
             }

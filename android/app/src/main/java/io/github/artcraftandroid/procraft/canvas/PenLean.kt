@@ -27,12 +27,21 @@ private const val HALF_PI = (Math.PI / 2).toFloat()
 
 /**
  * A pen sample from what a [MotionEvent] says of it, made plain: a pressure past 0..1 held to it
- * (some pens report past 1), one not a number taken for a full press as for a pen that gives none;
- * the lean as [penLean]; a direction not a number taken for none.
+ * (some pens report past 1), one not a number taken for none (the pen hovers); the lean as
+ * [penLean]; a direction not a number taken for none, and the way it points as [penWay] for a
+ * device that [told] one or not.
  */
-internal fun penSample(x: Float, y: Float, pressure: Float, tilt: Float, orientation: Float, ms: Double): PenSample {
+internal fun penSample(
+    x: Float,
+    y: Float,
+    pressure: Float,
+    tilt: Float,
+    orientation: Float,
+    ms: Double,
+    told: Boolean = true,
+): PenSample {
     val turn = if (orientation.isFinite()) orientation else 0f
-    return PenSample(x, y, plainPressure(pressure), penLean(tilt, turn), turn, ms)
+    return PenSample(x, y, plainPressure(pressure), penLean(tilt, turn), penWay(told, turn), ms)
 }
 
 internal fun plainPressure(pressure: Float): Float = if (pressure.isNaN()) 0f else pressure.coerceIn(0f, 1f)
@@ -40,6 +49,7 @@ internal fun plainPressure(pressure: Float): Float = if (pressure.isNaN()) 0f el
 /** Pointer [i]'s samples in [e], oldest first, each made plain ([penSample]). */
 internal fun penSamples(e: MotionEvent, i: Int): List<PenSample> {
     val out = ArrayList<PenSample>(e.historySize + 1)
+    val told = wayKnown(e)
     for (h in 0 until e.historySize) {
         out += penSample(
             e.getHistoricalX(i, h),
@@ -48,9 +58,18 @@ internal fun penSamples(e: MotionEvent, i: Int): List<PenSample> {
             e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, h),
             e.getHistoricalOrientation(i, h),
             e.getHistoricalEventTime(h).toDouble(),
+            told,
         )
     }
-    out += penSample(e.getX(i), e.getY(i), e.getPressure(i), e.getAxisValue(MotionEvent.AXIS_TILT, i), e.getOrientation(i), e.eventTime.toDouble())
+    out += penSample(
+        e.getX(i),
+        e.getY(i),
+        e.getPressure(i),
+        e.getAxisValue(MotionEvent.AXIS_TILT, i),
+        e.getOrientation(i),
+        e.eventTime.toDouble(),
+        told,
+    )
     return out
 }
 
@@ -65,6 +84,19 @@ private fun leanOf(tilt: Float, orientation: Float): Float {
     if (squareX >= 1f || squareY >= 1f) return tilt
     return atan(sqrt(squareX / (1f - squareX) + squareY / (1f - squareY)))
 }
+
+/** The way a pen held as a right hand holds it points, clockwise from up: right. */
+internal const val HELD_WAY = (kotlin.math.PI / 2).toFloat()
+
+/**
+ * The way a pen points for its samples, clockwise from up: its [orientation] axis where its device
+ * [told] one; else (the axis reads 0, up) held as a right hand holds it, so a brush turned by the pen
+ * lays its stamps as the brush sets them, not a quarter turn round.
+ */
+internal fun penWay(told: Boolean, orientation: Float): Float = if (told) orientation else HELD_WAY
+
+/** Whether the device [e] came from says which way a pen points: it has an orientation axis. */
+internal fun wayKnown(e: MotionEvent): Boolean = e.device?.getMotionRange(MotionEvent.AXIS_ORIENTATION) != null
 
 /** Whether the device [e] came from says how a pen leans: it has a tilt axis. */
 internal fun tiltKnown(e: MotionEvent): Boolean = e.device?.getMotionRange(MotionEvent.AXIS_TILT) != null

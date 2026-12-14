@@ -74,9 +74,10 @@ pub fn pressure_at(brush: &Brush, t: f32) -> f32 {
 
 /// The sample stroke for `brush`, in canvas pixels.
 pub fn samples(brush: &Brush) -> Vec<Sample> {
-    // the pen held a quarter turn round from upright, then turned by the preview's own offset (a
-    // quarter turn at 1), and by the way it leans once it does
-    let turn = (brush.setting("preview_tilt_offset") - 1.0) * FRAC_PI_2;
+    // the pen held pointing up (a quarter turn round from a right hand's, so a brush turned by the
+    // pen lays its stamps a quarter turn back), then turned by the preview's own offset (a quarter
+    // turn at 1), and by the way it leans once it does
+    let turn = brush.setting("preview_tilt_offset") * FRAC_PI_2;
     (0..SAMPLES)
         .map(|i| {
             let t = i as f32 / (SAMPLES - 1) as f32;
@@ -282,12 +283,15 @@ mod tests {
         let mut b = Brush::round_pen();
         // the first sample tells no lean of its own; the rest lean the same small way
         let s = samples(&b);
-        assert!((s[0].azimuth + FRAC_PI_2).abs() < 1e-6);
-        assert!(s[1..].iter().all(|p| (p.azimuth + FRAC_PI_2 - LEAN_HEADING).abs() < 1e-6));
+        assert!(s[0].azimuth.abs() < 1e-6);
+        assert!(s[1..].iter().all(|p| (p.azimuth - LEAN_HEADING).abs() < 1e-6));
+        // which turns a stamp turned by the pen a quarter turn back
+        assert!((crate::stroke::pen_turn(s[0].azimuth) + FRAC_PI_2).abs() < 1e-6);
         b.set_setting("preview_tilt_offset", 1.0);
         let s = samples(&b);
-        assert!(s[0].azimuth.abs() < 1e-6);
-        assert!(s[1..].iter().all(|p| (p.azimuth - 0.053382).abs() < 1e-6));
+        assert!((s[0].azimuth - FRAC_PI_2).abs() < 1e-6);
+        assert!(s[1..].iter().all(|p| (p.azimuth - FRAC_PI_2 - 0.053382).abs() < 1e-6));
+        assert!(crate::stroke::pen_turn(s[0].azimuth).abs() < 1e-6);
         // how far it leans goes untold, whether the brush previews tilt or not
         for tilts in [0.0, 1.0] {
             b.set_setting("preview_tilt", tilts);

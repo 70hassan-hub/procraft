@@ -13800,18 +13800,19 @@ fn the_brush_cursor_turns_with_the_way_the_pointer_hovers_for_a_brush_that_follo
     // a brush holding still: not at all
     set_current_brush(&s, "shape_rotation", 0.0);
     assert!(s.cursor_hovers(10.0, 30.0, None).abs() < 1e-5);
-    // turned by the pen: as it leans, whichever way the pen goes, followed or not
+    // turned by the pen: as it leans (from pointing right, as its stamps turn), whichever way the
+    // pen goes, followed or not
     set_current_brush(&s, "input_style", 1.0);
     let pen = Some(CursorPen { azimuth: 0.7, roll: 0.3 });
     for follow in [0.0, 1.0] {
         set_current_brush(&s, "shape_rotation", follow);
         let leant = s.cursor_hovers(10.0, 50.0 + follow * 20.0, pen);
-        assert!((leant - 0.7).abs() < 1e-5, "following {follow}: {leant}");
+        assert!((leant - (0.7 - FRAC_PI_2)).abs() < 1e-5, "following {follow}: {leant}");
     }
     // and by its barrel as well
     set_current_brush(&s, "input_style", 2.0);
     let rolled = s.cursor_hovers(10.0, 90.0, pen);
-    assert!((rolled - 1.0).abs() < 1e-5, "{rolled}");
+    assert!((rolled - (1.0 - FRAC_PI_2)).abs() < 1e-5, "{rolled}");
 }
 
 /// While a stroke is painted the brush cursor's outline turns as its newest stamp: with the
@@ -13865,7 +13866,8 @@ fn the_brush_cursor_turns_as_the_newest_stamp_while_a_stroke_is_painted() {
         s.stroke_add(vec![leaning(100.0 + i as f32 * 8.0, f64::from(i) * 8.0)]);
     }
     let leant = s.cursor_turn();
-    assert!((leant - (0.7 + view_turn)).abs() < 1e-4, "{leant}");
+    // (from pointing right, as its stamps turn)
+    assert!((leant - (0.7 - FRAC_PI_2 + view_turn)).abs() < 1e-4, "{leant}");
     s.stroke_cancel();
     assert_eq!(s.cursor_turn(), hovered);
 }
@@ -29654,8 +29656,11 @@ fn a_wet_dual_brushs_stroke_gone_back_to_a_mark_ends_as_with_its_second_put_toge
 fn a_thin_stroke_painting_in_place_keeps_thin_tiles_and_comes_out_the_same() {
     let Some(gpu) = headless_gpu() else { return };
     let side = 1024;
+    // the pen held pointing right, as a right hand holds it, so a brush turned by the pen lays its
+    // stamps upright
     let point = |k: usize| PenSample {
         pressure: 0.5 + 0.3 * (k as f32 * 0.05).sin(),
+        orientation: std::f32::consts::FRAC_PI_2,
         ..sample(40.0 + k as f32 * 2.0, 512.0 + (k as f32 * 0.02).sin() * 400.0, k as f64 * 4.17)
     };
     for (name, size, thin) in [("Kingsley", 0.05, true), ("Lundy", 0.15, true), ("Shorewalker", 0.4, false)] {

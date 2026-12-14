@@ -1220,6 +1220,14 @@ fn resting_way(follow: f32, turn: f32) -> f32 {
     -wrapped(std::f32::consts::FRAC_PI_4 * (1.0 + follow) + turn)
 }
 
+/// How far (radians, clockwise on the screen) a pen held `azimuth` turns a stamp of a brush turned
+/// by the pen. A sample's azimuth is the way the pen points, clockwise from up on the screen (as
+/// the platforms tell it), but the pen turns stamps from pointing right, the way a right hand
+/// holds it: held so, the stamps lie as the brush sets them; pointing up, a quarter turn back.
+pub fn pen_turn(azimuth: f32) -> f32 {
+    azimuth - std::f32::consts::FRAC_PI_2
+}
+
 /// How a pen held over the canvas is turned (radians): the way it leans, as a sample's azimuth,
 /// and its barrel (0 for one that doesn't say).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1242,7 +1250,7 @@ pub fn hover_angle(brush: &Brush, heading: Option<f32>, pen: Option<HeldPen>, vi
     let mut own = shape.rotation;
     if let Some(pen) = pen {
         if shape.follow_azimuth && pen.azimuth.is_finite() {
-            own += pen.azimuth;
+            own += pen_turn(pen.azimuth);
         }
         // a barrel turning stamps from where it was as the stroke begins turns a first stamp none
         let from_start = brush.setting("relative_to_stroke") >= 0.5;
@@ -3636,8 +3644,9 @@ impl StrokeBuilder {
             let turned =
                 self.stroke_turn - self.screen_turn + follow * self.direction + (1.0 - follow - by_pen) * made_turn;
             let mut own = shape.rotation;
-            if shape.follow_azimuth && !self.no_azimuth {
-                own += p.azimuth;
+            // (a finger tells no way: its stamps turn as a pen's that doesn't, by the brush alone)
+            if self.turned_by_pen() {
+                own += pen_turn(p.azimuth);
             }
             if let Some(from) = self.roll_from {
                 own += if self.roll_relative { p.roll - from } else { p.roll };
@@ -6535,11 +6544,13 @@ mod tests {
             stamps.last().map_or(f32::NAN, |s| s.angle)
         };
         let quarter = std::f32::consts::FRAC_PI_2;
-        // the pen as held; touch follows the stroke (and has no lean); relative to the stroke goes
-        // by which barrel roll counts, so it changes neither
-        assert!((angle(Pointer::Stylus, 0.0) - 0.3).abs() < 1e-4, "{}", angle(Pointer::Stylus, 0.0));
+        // the pen as held, turned from pointing right (its azimuth comes clockwise from up); touch
+        // follows the stroke (and has no lean); relative to the stroke goes by which barrel roll
+        // counts, so it changes neither
+        let held = 0.3 - quarter;
+        assert!((angle(Pointer::Stylus, 0.0) - held).abs() < 1e-4, "{}", angle(Pointer::Stylus, 0.0));
         assert!((angle(Pointer::Finger, 0.0) - quarter).abs() < 1e-4, "{}", angle(Pointer::Finger, 0.0));
-        assert!((angle(Pointer::Stylus, 1.0) - 0.3).abs() < 1e-4, "{}", angle(Pointer::Stylus, 1.0));
+        assert!((angle(Pointer::Stylus, 1.0) - held).abs() < 1e-4, "{}", angle(Pointer::Stylus, 1.0));
     }
 
     /// A stamp laid where a pointer hovers turns as a stroke laid there would: going its way, as
@@ -6587,6 +6598,43 @@ mod tests {
                 let resting = hover_angle(&b, None, pen, view_turn);
                 assert!(off(dab, resting) < 1e-4, "{case}: a dab {dab}, hovering still {resting}");
             }
+        }
+    }
+
+    #[test]
+    fn a_pen_turns_stamps_from_pointing_right_so_a_right_hand_s_hold_lays_them_upright() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let off = |a: f32, b: f32| wrapped(a - b).abs();
+        // a sample's azimuth is the platform's way the pen points, clockwise from up on the screen
+        // (Android's orientation: 0 up, a quarter turn right); the pen turns stamps from pointing
+        // right (clockwise from the right, y down: up is a quarter turn back)
+        assert!(off(pen_turn(0.0), -FRAC_PI_2) < 1e-6, "up");
+        assert!(off(pen_turn(FRAC_PI_2), 0.0) < 1e-6, "right");
+        assert!(off(pen_turn(PI), FRAC_PI_2) < 1e-6, "down");
+        assert!(off(pen_turn(-FRAC_PI_2), PI) < 1e-6, "left");
+        let mut b = plain();
+        b.set_setting("shape_rotation", 0.0);
+        b.set_setting("input_style", 1.0);
+        b.shape.rotation = 0.0;
+        assert!(b.shape.follow_azimuth);
+        let laid = |pointer: Pointer, azimuth: f32| {
+            let at = |i: u32| Sample { azimuth, ..Sample::at(Vec2::new(i as f32 * 8.0, 0.0), 1.0, f64::from(i) * 8.0) };
+            let stamps = StrokeBuilder::new(b.clone(), 10.0, pointer).preview(&(0..=20).map(at).collect::<Vec<_>>());
+            assert!(stamps.len() > 5, "{}", stamps.len());
+            stamps.iter().map(|s| s.angle).collect::<Vec<_>>()
+        };
+        // held as a right hand holds it, pointing right (and a little down), the stamps stand as
+        // the brush sets them, not on their side
+        for (azimuth, turn) in [(FRAC_PI_2, 0.0), (FRAC_PI_2 + 0.3, 0.3), (0.0, -FRAC_PI_2), (-FRAC_PI_2, PI)] {
+            for angle in laid(Pointer::Stylus, azimuth) {
+                assert!(off(angle, turn) < 1e-4, "held {azimuth}: laid {angle}, not {turn}");
+            }
+            let hovering = hover_angle(&b, None, Some(HeldPen { azimuth, roll: 0.0 }), 0.0);
+            assert!(off(hovering, turn) < 1e-4, "held {azimuth}: hovering {hovering}, not {turn}");
+        }
+        // a finger tells no way: the brush's own turn alone, as before
+        for angle in laid(Pointer::Finger, 0.0) {
+            assert!(off(angle, 0.0) < 1e-4, "a finger: {angle}");
         }
     }
 
@@ -7223,7 +7271,8 @@ mod tests {
             let samples: Vec<Sample> = (0..=20u8)
                 .map(|i| {
                     let at = Sample::at(Vec2::new(f32::from(i) * 5.0, 0.0), 1.0, f64::from(i) * 8.0);
-                    Sample { roll: 1.0 + f32::from(i) * quarter / 20.0, ..at }
+                    // the pen held pointing right, so its azimuth turns the stamps none
+                    Sample { roll: 1.0 + f32::from(i) * quarter / 20.0, azimuth: quarter, ..at }
                 })
                 .collect();
             s.add(&samples);

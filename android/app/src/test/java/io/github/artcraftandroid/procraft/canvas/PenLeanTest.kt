@@ -44,6 +44,15 @@ class PenLeanTest {
     }
 
     @Test
+    fun aPenThatTellsNoWayIsHeldPointingRight() {
+        // told: as its axis reads, up included
+        assertEquals(0.3f, penWay(true, 0.3f), 0f)
+        assertEquals(0f, penWay(true, 0f), 0f)
+        // untold (its axis reads 0, up): pointing right, as a right hand holds a pen
+        assertEquals((PI / 2).toFloat(), penWay(false, 0f), 1e-6f)
+    }
+
+    @Test
     fun aPenThatGivesNoTiltStaysUpright() {
         assertEquals(0f, penLean(0f, 1f), 0f)
         assertEquals(0f, penLean(Float.NaN, 1f), 0f)

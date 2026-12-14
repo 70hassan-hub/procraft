@@ -545,7 +545,9 @@ impl Input {
     /// whole pixels (with no smoothing a slow line through them goes in steps).
     fn sample(&self, id: u64, at: (f32, f32), pressure: f32) -> PenSample {
         let (x, y) = if id == MOUSE { crate::pen::mouse_pen_fine_at(at).unwrap_or(at) } else { at };
-        let (tilt, orientation) = crate::pen::lean(id).unwrap_or((0.0, 0.0));
+        // a pen that tells no lean is held as a right hand holds one, pointing right: a brush turned
+        // by the pen lays its stamps as the brush sets them
+        let (tilt, orientation) = crate::pen::lean(id).unwrap_or((0.0, std::f32::consts::FRAC_PI_2));
         let roll = crate::pen::roll(id).unwrap_or(0.0);
         PenSample { x, y, pressure: pressure.clamp(0.0, 1.0), tilt, orientation, time_ms: self.now_ms(), roll }
     }
