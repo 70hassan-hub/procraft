@@ -20,6 +20,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
       CARGO_BUILD_JOBS: '3'
     steps:
       - uses: actions/checkout@v6
@@ -29,15 +30,17 @@ jobs:
         run: |
           rustup toolchain install 1.99.0 --profile minimal
           rustup override set 1.99.0
-          if ! dpkg-query -W mesa-vulkan-drivers >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
-          fi
+          # The runner can have the Mesa package without the Vulkan loader.
+          # Use the same software renderer as upstream's stock preview build.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb xauth
           mkdir -p pens
       - name: Test masks, strokes, pressure, updates, translated names and pack import
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           export QALAM_OUTPUT="$PWD/pens/Arabic-Calligraphy.brushset"
-          cargo test --locked -p procraft-core --lib -- stock_library:: i18n::brush_names:: --test-threads=1
+          vulkaninfo --summary
+          xvfb-run -a cargo test --locked -p procraft-core --lib -- stock_library:: i18n::brush_names:: --test-threads=1
           test -s "$QALAM_OUTPUT"
           cd pens
           unzip -t Arabic-Calligraphy.brushset
