@@ -158,14 +158,18 @@ pub(crate) struct BundledBrushNames {
     pub(crate) brushes: Vec<String>,
 }
 
+/// The set and brush names of the brushes the plugins the app comes with bring, by the plugin they
+/// are kept under. Made off the main thread as the app starts ([`prepare_brushes`]): a set is a
+/// version 1 plugin's, named by its card alone, which is read without checking or translating the
+/// rest of its file (the core's tests check the files the app comes with).
 pub(crate) static BUNDLED_BRUSH_NAMES: LazyLock<BTreeMap<String, BundledBrushNames>> = LazyLock::new(|| {
     crate::bundled::BUNDLED
         .iter()
         .filter_map(|&(_, bytes)| {
             let zip = procraft_engine::zip::ZipReader::new(bytes)?;
             let (set, brushes) = brushfile::read_set(&zip.read(crate::plugin_file::BRUSH_SET)?)?;
-            let package = crate::plugin_file::read_package(bytes).ok()?;
-            let id = package.manifest.shape.brushes_id(&package.manifest.id).to_owned();
+            let manifest = crate::plugin_file::read_manifest(&zip.read(crate::plugin_file::MANIFEST)?).ok()?;
+            let id = manifest.shape.brushes_id(&manifest.id).to_owned();
             Some((id, BundledBrushNames { set, brushes: brushes.into_iter().map(|brush| brush.name).collect() }))
         })
         .collect()
@@ -893,8 +897,9 @@ pub fn drag_edge_scrolled(seconds: f64) -> f64 {
 /// is held already or there is none. Slow with many brushes brought in: call it off the main thread.
 #[uniffi::export]
 pub fn prepare_brushes(dir: String) {
-    // the brushes the app comes with first, kept or not
+    // the brushes the app comes with first, kept or not, and the names its plugins' brushes have
     crate::stock_library::prepare();
+    LazyLock::force(&BUNDLED_BRUSH_NAMES);
     crate::big_pictures::use_folder(std::path::Path::new(&dir));
     crate::brush_pictures::spill_into(std::path::Path::new(&dir));
     let library = crate::brush_libraries::file_in_use(std::path::Path::new(&dir));
