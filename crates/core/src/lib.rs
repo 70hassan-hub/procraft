@@ -179,6 +179,8 @@ mod projection;
 mod quick_menu;
 mod quickshape;
 #[cfg(test)]
+mod quickshape_perfect_tests;
+#[cfg(test)]
 mod quickshape_tests;
 #[cfg(test)]
 mod quickshape_undo_tests;
