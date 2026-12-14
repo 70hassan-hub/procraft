@@ -1103,10 +1103,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "플러그인"),
     ("Plugins", "플러그인"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "플러그인은 전체 인터페이스에서 추가합니다. 동작, 환경설정, 인터페이스 순으로 엽니다.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "플러그인은 아트워크를 읽고 변경하는 것과 인터넷을 사용하는 것을 포함하여 ProCraft이 할 수 있는 모든 일을 할 수 있습니다. 각 플러그인을 허용하면 플러그인을 켜십시오. 믿는 사람에게서만 플러그인을 켜십시오.",
     ),
@@ -1157,7 +1153,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft가 중지되었습니다"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft가 중지되었습니다: {0}.{1}\n\n로그: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "외부 화면에 캔버스 표시"),
     ("Properties", "속성"),
     ("Pull", "당기기"),

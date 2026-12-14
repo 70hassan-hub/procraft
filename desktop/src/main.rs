@@ -1192,7 +1192,7 @@ impl App {
             if slow {
                 veil(ui.ctx(), opening);
             } else if exporting {
-                veil(ui.ctx(), "Exporting…");
+                veil(ui.ctx(), tr("Exporting…"));
             } else if finishing_slowly {
                 veil(ui.ctx(), tr("Finishing the fill…"));
             }

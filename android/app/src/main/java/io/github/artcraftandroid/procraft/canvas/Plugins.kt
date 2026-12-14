@@ -3,6 +3,8 @@ package io.github.artcraftandroid.procraft.canvas
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.artcraftandroid.procraft.core.Plugins
+import io.github.artcraftandroid.procraft.message
+import io.github.artcraftandroid.procraft.tr
 import io.github.artcraftandroid.procraft.core.PluginsInterface
 import java.io.File
 
@@ -87,19 +89,19 @@ object PluginValues {
 }
 
 /** The plain words for a part of a plugin an interface lacks, by the name [Plugins.reach] gives it. */
-fun partWords(name: String): String = PART_WORDS[name] ?: name.replace('_', ' ')
+fun partWords(name: String): String = PART_WORDS[name]?.let { tr(it) } ?: name.replace('_', ' ')
 
 private val PART_WORDS = mapOf(
-    "floating_panels" to "floating panels", "pin_panels" to "panels that stay open", "panel_layout" to "panel layout",
-    "key_shortcut" to "keyboard shortcuts", "interface_scale" to "interface size", "interface_part_scale" to "part sizes",
-    "keep_clear" to "room for the status bar", "slider_look" to "slider look", "picker" to "the Classic picker",
-    "colour_triangle" to "the colour triangle", "colour_panel" to "colour panel steps",
-    "floating_picker_only" to "the floating colour window", "randomise_brush" to "Randomise", "stroke_sound" to "brush sounds",
-    "inbetween" to "In-between frames", "brush_preview_colour" to "brush preview colours", "layer_label" to "layer labels",
-    "reference_windows" to "several Reference windows", "hide_notices" to "hiding notices", "hide_undo_notice" to "hiding undo notices",
-    "pen" to "pen buttons", "adjustments" to "the Adjustments menu", "layer" to "layer options", "layers" to "Layers panel rows",
-    "frame" to "frame options", "canvas" to "the Canvas tab", "filters" to "filters", "layer_kinds" to "kinds of layer",
-    "kinds" to "kinds of artwork", "brush_controls" to "brush studio rows", "menu" to "its menu", "keys" to "keys",
+    "floating_panels" to message("floating panels"), "pin_panels" to message("panels that stay open"), "panel_layout" to message("panel layout"),
+    "key_shortcut" to message("keyboard shortcuts"), "interface_scale" to message("interface size"), "interface_part_scale" to message("part sizes"),
+    "keep_clear" to message("room for the status bar"), "slider_look" to message("slider look"), "picker" to message("the Classic picker"),
+    "colour_triangle" to message("the colour triangle"), "colour_panel" to message("colour panel steps"),
+    "floating_picker_only" to message("the floating colour window"), "randomise_brush" to message("Randomise"), "stroke_sound" to message("brush sounds"),
+    "inbetween" to message("In-between frames"), "brush_preview_colour" to message("brush preview colours"), "layer_label" to message("layer labels"),
+    "reference_windows" to message("several Reference windows"), "hide_notices" to message("hiding notices"), "hide_undo_notice" to message("hiding undo notices"),
+    "pen" to message("pen buttons"), "adjustments" to message("the Adjustments menu"), "layer" to message("layer options"), "layers" to message("Layers panel rows"),
+    "frame" to message("frame options"), "canvas" to message("the Canvas tab"), "filters" to message("filters"), "layer_kinds" to message("kinds of layer"),
+    "kinds" to message("kinds of artwork"), "brush_controls" to message("brush studio rows"), "menu" to message("its menu"), "keys" to message("keys"),
 )
 
 /**
@@ -108,13 +110,13 @@ private val PART_WORDS = mapOf(
  */
 fun reachWords(fit: io.github.artcraftandroid.procraft.core.PluginFit, here: io.github.artcraftandroid.procraft.core.PluginInterface): String? {
     val pocket = here == io.github.artcraftandroid.procraft.core.PluginInterface.POCKET
-    val other = if (pocket) "Full" else "Pocket"
-    if (fit.madeFor.isNotEmpty() && here !in fit.madeFor) return "Made for the $other interface."
+    val other = if (pocket) tr("Full") else tr("Pocket")
+    if (fit.madeFor.isNotEmpty() && here !in fit.madeFor) return tr("Made for the {0} interface.", other)
     val lacking = fit.lacking.joinToString(", ") { partWords(it) }
     return when (fit.reach) {
-        io.github.artcraftandroid.procraft.core.PluginReach.ALL -> if (pocket) "Works in Pocket." else null
-        io.github.artcraftandroid.procraft.core.PluginReach.PART -> "Some of it needs the $other interface: $lacking."
+        io.github.artcraftandroid.procraft.core.PluginReach.ALL -> if (pocket) tr("Works in Pocket.") else null
+        io.github.artcraftandroid.procraft.core.PluginReach.PART -> tr("Some of it needs the {0} interface: {1}.", other, lacking)
         io.github.artcraftandroid.procraft.core.PluginReach.NOTHING ->
-            if (lacking.isEmpty()) "Needs the $other interface." else "Needs the $other interface: $lacking."
+            if (lacking.isEmpty()) tr("Needs the {0} interface.", other) else tr("Needs the {0} interface: {1}.", other, lacking)
     }
 }

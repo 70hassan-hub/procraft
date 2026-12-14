@@ -221,7 +221,8 @@ per-app language setting.
 Android generates its localized widget strings from `android/app/build.gradle.kts`.
 `ios/localize.sh` generates the system Settings, bundle, and widget strings for
 iPad. The pull request check flags new hardcoded text in app and plugin sources
-and checks that the app and bundled plugin catalogs cover their messages.
+and checks the catalogs' placeholders. A message no catalog has yet shows in English;
+`python tools/check_i18n.py --catalog --complete` lists each one a catalog lacks.
 
 Put plugin translations in the manifest's `locales` object, keyed by language tag
 and then by English message. Manifest labels and descriptions use their text as keys.

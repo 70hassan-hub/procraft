@@ -377,7 +377,7 @@ struct ActionsPanel: View {
                     .heading(tr("Share Image")),
                     // ours first, then the same package named for the other app
                     .act(tr("ProCraft"), action: { model.sharePackage(suffix: ".procraft") }),
-                    .act(tr("Procreate"), action: { model.sharePackage(suffix: ".procreate") }),
+                    .act("Procreate", action: { model.sharePackage(suffix: ".procreate") }), // i18n: literal (a file format's name)
                     .act(tr("PSD"), action: { model.share(.psd) }),
                     .act(tr("PDF"), action: { model.pdfAsking = .pdf }),
                     .act(tr("JPEG"), action: { model.share(.jpeg) }),
@@ -507,7 +507,7 @@ extension ActionsPanel {
                     .heading(tr("Share Model")),
                     // ours comes back whole in another copy of the app; the other package holds no model
                     .act(tr("ProCraft"), action: { model.shareModel(.artwork) }),
-                    .act(tr("Procreate"), action: nil),
+                    .act("Procreate", action: nil), // i18n: literal (a file format's name)
                     .act(tr("USDZ"), action: { model.shareModel(.usdz) }),
                     .act(tr("OBJ"), action: { model.shareModel(.obj) }),
                 ],

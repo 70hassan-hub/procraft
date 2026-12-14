@@ -55,18 +55,18 @@ internal fun libraryPredictor(context: Context): MotionEventPredictor =
 internal fun penRangesFacts(ranges: List<PenRange>, systemPredicts: Boolean?): String {
     val told = ranges.joinToString("; ") { r ->
         val odd = when {
-            !r.min.isFinite() || !r.max.isFinite() -> " (not numbers)"
+            !r.min.isFinite() || !r.max.isFinite() -> " (not numbers)" // i18n: literal
             r.max <= r.min -> " (empty)"
             else -> ""
         }
-        "%s %.3g to %.3g%s, fuzz %.3g, resolution %.3g".format(java.util.Locale.ROOT, r.axis, r.min, r.max, odd, r.fuzz, r.resolution)
-    }.ifEmpty { "none said" }
+        "%s %.3g to %.3g%s, fuzz %.3g, resolution %.3g".format(java.util.Locale.ROOT, r.axis, r.min, r.max, odd, r.fuzz, r.resolution) // i18n: literal
+    }.ifEmpty { "none said" } // i18n: literal
     val system = when (systemPredicts) {
-        true -> "the system offers its predictor for it (not used)"
-        false -> "the system offers no predictor for it"
-        null -> "no system predictor"
+        true -> "the system offers its predictor for it (not used)" // i18n: literal
+        false -> "the system offers no predictor for it" // i18n: literal
+        null -> "no system predictor" // i18n: literal
     }
-    return "its ranges: $told; $system"
+    return "its ranges: $told; $system" // i18n: literal
 }
 
 internal data class PenRange(val axis: String, val min: Float, val max: Float, val fuzz: Float, val resolution: Float)

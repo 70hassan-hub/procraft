@@ -1091,10 +1091,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "प्लगइन"),
     ("Plugins", "प्लगइन"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "प्लगइन पूर्ण इंटरफ़ेस में जोड़े जाते हैं। कार्रवाइयाँ, प्राथमिकताएँ, फिर इंटरफ़ेस खोलें।",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "प्लगइन कुछ भी कर सकते हैं जो ProCraft कर सकते हैं, आपके आर्टवर्क को पढ़ने और बदलने सहित, और इंटरनेट का उपयोग करें जब आप प्रत्येक को अनुमति देते हैं. केवल उन लोगों से प्लगइन को सक्रिय करें जिन पर आप भरोसा करते हैं.",
     ),
@@ -1145,7 +1141,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft बंद हो गया"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft बंद हो गया: {0}.{1}\n\nलॉग: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "कैनवास प्रोजेक्ट करें"),
     ("Properties", "गुण"),
     ("Pull", "खींचें"),

@@ -1133,10 +1133,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Плагін"),
     ("Plugins", "Плагіни"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Плагіни додаються в повному інтерфейсі. Відкрийте «Дії», «Параметри», а потім «Інтерфейс».",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Додатки можуть виконувати всі дії, які може виконати ProCraft, включаючи читання і зміну ваших малюнків, а також користуватися Інтернетом, якщо ви дозволите це кожному з них. Увімкніть додатки лише від людей, яким ви довіряєте.",
     ),
@@ -1187,7 +1183,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft зупинився"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft зупинився: {0}.{1}\n\nЖурнал: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Спроєктувати полотно"),
     ("Properties", "Властивості"),
     ("Pull", "Розтягування"),

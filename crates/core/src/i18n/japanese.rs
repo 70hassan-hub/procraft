@@ -1124,10 +1124,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "プラグイン"),
     ("Plugins", "プラグイン"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "プラグインはフルインターフェースで追加できます。アクション、環境設定、インターフェースの順に開きます。",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "プラグインはあなたのアートワークを読み込んだり変更したり、インターネットを使ったりするなど ProCraft ができるすべてのことを行うことができます。信頼できる人からのプラグインを有効にするだけです。",
     ),
@@ -1178,7 +1174,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraftが停止しました"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraftが停止しました: {0}。{1}\n\nログ: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "キャンバスを外部画面に表示"),
     ("Properties", "プロパティ"),
     ("Pull", "引く"),

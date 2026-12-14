@@ -1046,10 +1046,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "ปลั๊กอิน"),
     ("Plugins", "ปลั๊กอิน"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "เพิ่มปลั๊กอินได้ในอินเทอร์เฟซเต็มรูปแบบ เปิดการทำงาน การตั้งค่า แล้วเลือกอินเทอร์เฟซ",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "ปลั๊กอินสามารถทำทุกอย่างที่ ProCraft สามารถทำได้ รวมถึงอ่านและเปลี่ยนแปลงงานศิลปะของคุณ และใช้อินเทอร์เน็ต เมื่อคุณอนุญาตให้มันทำ โปรดเปิดใช้งานปลั๊กอินจากผู้ที่คุณไว้ใจเท่านั้น",
     ),
@@ -1097,7 +1093,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft หยุดทำงาน"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft หยุดทำงาน: {0}.{1}\n\nบันทึกอยู่ที่ {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "แคนวาสโปรเจกต์"),
     ("Properties", "คุณสมบัติ"),
     ("Pull", "ดึง"),

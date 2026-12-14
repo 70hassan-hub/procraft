@@ -1157,10 +1157,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Wtyczka"),
     ("Plugins", "Wtyczki"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Wtyczki dodaje się w pełnym interfejsie. Otwórz Akcje, Preferencje, a następnie Interfejs.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Wtyczki mogą robić wszystko, co ProCraft może, włączając w to odczytywanie i zmienianie twoich grafik oraz korzystanie z Internetu, jeśli pozwolisz im na to.Włączaj tylko wtyczki od osób, którym ufasz.",
     ),
@@ -1211,7 +1207,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft przestał działać"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft przestał działać: {0}.{1}\n\nDziennik: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Wyświetl płótno na drugim ekranie"),
     ("Properties", "Właściwości"),
     ("Pull", "Pociągnij"),

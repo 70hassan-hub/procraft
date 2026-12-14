@@ -1169,10 +1169,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Plugin"),
     ("Plugins", "Mga plugin"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Idagdag ang mga plugin sa buong interface. Buksan ang Mga Aksyon, Mga Kagustuhan, at pagkatapos ay Interface.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Plugins ay maaaring gawin ang anumang bagay ProCraft ay maaaring gawin, kabilang ang pagbabasa at pagbabago ng iyong mga artwork, at gamitin ang internet kapag pinahihintulutan mo ang bawat isa. Lamang i-on ang mga plugin mula sa mga tao na iyong pinagkakatiwalaan.",
     ),
@@ -1223,7 +1219,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "Tumigil ang ProCraft"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "Tumigil ang ProCraft: {0}.{1}\n\nLog: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Ipakita ang canvas sa ikalawang screen"),
     ("Properties", "Mga katangian"),
     ("Pull", "Paghila ng pintura"),

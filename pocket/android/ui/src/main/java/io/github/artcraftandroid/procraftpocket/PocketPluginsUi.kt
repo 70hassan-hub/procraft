@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.core.PanelRow
 import io.github.artcraftandroid.procraft.core.PluginBadge
+import io.github.artcraftandroid.procraft.tr
 import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.PluginInfo
 import io.github.artcraftandroid.procraft.core.PluginKind
@@ -52,7 +53,7 @@ sealed interface NewLayerRow {
 
     /** A layer of the app's own. */
     data object Plain : NewLayerRow {
-        override val label = "Layer"
+        override val label: String get() = tr("Layer")
     }
 
     /** A layer of a plugin's kind [key]. */
@@ -60,7 +61,7 @@ sealed interface NewLayerRow {
 
     /** A filter layer: which filter is picked next. */
     data object Filter : NewLayerRow {
-        override val label = "Filter Layer"
+        override val label: String get() = tr("Filter Layer")
     }
 }
 
@@ -154,7 +155,7 @@ sealed interface FramePluginRow {
     val label: String
 
     data object Inbetween : FramePluginRow {
-        override val label = "In-between"
+        override val label: String get() = tr("In-between")
     }
 
     data class Action(val key: String, override val label: String) : FramePluginRow
@@ -202,13 +203,13 @@ internal fun sliderText(value: Float, step: Float): String = if (step >= 1f) Mat
 
 /** Asks before Restricted mode goes off: plugins from outside the app then run. */
 private fun askRestrictedOff(vm: PocketViewModel) {
-    val warning = runCatching { vm.plugins.plugins.fullAccessWarning() }.getOrDefault("Plugins from outside the app will run.")
-    vm.alert = AlertShown("Turn off Restricted mode?", warning, "Turn off") { vm.plugins.changeRestricted(false, sure = true) }
+    val warning = runCatching { vm.plugins.plugins.fullAccessWarning() }.getOrDefault(tr("Plugins from outside the app will run."))
+    vm.alert = AlertShown(tr("Turn off Restricted mode?"), warning, tr("Turn off")) { vm.plugins.changeRestricted(false, sure = true) }
 }
 
 /** Asks before a plugin is removed, with its folder and its settings. */
 private fun askRemove(vm: PocketViewModel, info: PluginInfo) {
-    vm.alert = AlertShown("Remove ${info.name}?", "Its settings go with it.", "Remove") { vm.plugins.remove(info)?.let(vm::tell) }
+    vm.alert = AlertShown(tr("Remove {0}?", info.name), tr("Its settings go with it."), tr("Remove")) { vm.plugins.remove(info)?.let(vm::tell) }
 }
 
 /**
@@ -222,8 +223,8 @@ fun PluginsSheet(vm: PocketViewModel) {
     PocketSheet(Detent.Full, {}, { vm.pluginsOpen = false }, detents = listOf(Detent.Full)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             RowGroup {
-                GroupRow("Import", onClick = { runCatching { picker.launch(arrayOf("*/*")) } }) {}
-                GroupRow("Restricted mode") {
+                GroupRow(tr("Import"), onClick = { runCatching { picker.launch(arrayOf("*/*")) } }) {}
+                GroupRow(tr("Restricted mode")) {
                     PocketSwitch(vm.plugins.restricted) { on -> if (on) vm.plugins.changeRestricted(true) else askRestrictedOff(vm) }
                 }
             }
@@ -247,7 +248,7 @@ private fun PluginCard(vm: PocketViewModel, info: PluginInfo) {
                 GroupRow(a.label, onClick = { vm.runPluginAction(a.key) }) {}
             }
         }
-        GroupRow("Remove", onClick = { askRemove(vm, info) }) {}
+        GroupRow(tr("Remove"), onClick = { askRemove(vm, info) }) {}
     }
 }
 
@@ -298,7 +299,7 @@ fun PluginPanelSheet(vm: PocketViewModel, panel: PluginPanel) {
                     }
                 }
             }
-            GroupRow("Done", onClick = { vm.plugins.closePanel() }) {}
+            GroupRow(tr("Done"), onClick = { vm.plugins.closePanel() }) {}
         }
     }
 }

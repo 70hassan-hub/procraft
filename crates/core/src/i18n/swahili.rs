@@ -1157,10 +1157,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Programu jalizi"),
     ("Plugins", "Programu jalizi"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Ongeza programu-jalizi kwenye kiolesura kamili. Fungua Vitendo, Mapendeleo, kisha Kiolesura.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Plugins unaweza kufanya kitu chochote ProCraft unaweza kufanya, ikiwa ni pamoja na kusoma na kubadilisha kazi yako ya sanaa, na kutumia mtandao mara moja wewe kuruhusu kila moja. Tu kugeuka juu ya Plugins kutoka kwa watu wewe kuamini.",
     ),
@@ -1211,7 +1207,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft imesimama"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft imesimama: {0}.{1}\n\nKumbukumbu yake iko {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Onyesha turubai kwenye skrini nyingine"),
     ("Properties", "Sifa"),
     ("Pull", "Vuta rangi iliyopo"),

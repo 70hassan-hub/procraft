@@ -80,6 +80,7 @@ class PocketActivity : ComponentActivity() {
             Intent.ACTION_SEND -> androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, android.net.Uri::class.java)
             else -> null
         } ?: return
+        // i18n: literal (where an import came from, for the log)
         val from = if (intent.action == Intent.ACTION_SEND) "another app's Share" else "another app's Open with"
         intent.action = null
         // brought in as Pocket's own Import does: an artwork to the gallery, brushes to the library,

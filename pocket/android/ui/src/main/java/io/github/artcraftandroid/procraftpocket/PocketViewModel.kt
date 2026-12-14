@@ -144,7 +144,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Asks about the plugin file at [uri] from [from]: nothing in it runs until it is accepted; one that can't come in logs why in one line and is told. */
-    fun offerPlugin(uri: android.net.Uri, from: String = "the Plugins page's Import (picker)") {
+    fun offerPlugin(uri: android.net.Uri, from: String = "the Plugins page's Import (picker)") { // i18n: literal (where it came from, for the log)
         val app: Application = getApplication()
         viewModelScope.launch {
             val most = io.github.artcraftandroid.procraft.core.pluginFileMostBytes().toLong() + 1
@@ -167,15 +167,15 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             val (bytes, name, facts) = read
             plugins.offerFile(bytes, from) { why -> refusedLine(from, name, facts.first, facts.second, why) }?.let { tell(it) }
             // nothing in it runs until it is accepted; a tap beside the question keeps it out
-            plugins.offer?.let { o -> alert = AlertShown(o.name, o.message, "Import", danger = false) { acceptPlugin() } }
+            plugins.offer?.let { o -> alert = AlertShown(o.name, o.message, tr("Import"), danger = false) { acceptPlugin() } }
         }
     }
 
     /** Safe mode's question: start with the plugins that were running off (kept off), or as usual. */
     private fun askSafeMode(o: io.github.artcraftandroid.procraft.core.SafeModeOffer) {
         alert = AlertShown(
-            "Start with plugins off?", o.message, "Turn off", danger = false,
-            other = "Keep on", onOther = { plugins.answerSafeMode(false) },
+            tr("Start with plugins off?"), o.message, tr("Turn off"), danger = false,
+            other = tr("Keep on"), onOther = { plugins.answerSafeMode(false) },
         ) { plugins.answerSafeMode(true) }
     }
 
@@ -203,7 +203,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 val kept = tree != null && runCatching { app.contentResolver.takePersistableUriPermission(tree, io.github.artcraftandroid.procraft.canvas.SystemFolders.KEPT) }.isSuccess
                 if (kept && tree != null) {
-                    plugins.plugins.folderPicked(plugin, request, tree.toString(), io.github.artcraftandroid.procraft.canvas.SystemFolders.shownName(app, tree) ?: "Folder")
+                    plugins.plugins.folderPicked(plugin, request, tree.toString(), io.github.artcraftandroid.procraft.canvas.SystemFolders.shownName(app, tree) ?: tr("Folder"))
                 } else {
                     plugins.plugins.folderPicked(plugin, request, null, "")
                 }
@@ -852,7 +852,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val made = withContext(Dispatchers.Default) { runCatching { s.addInbetween(id) }.getOrNull() }
             if (session !== s) return@launch
-            if (made == null) say("In-between", "goes between two frames of one layer each, with something drawn") else changed()
+            if (made == null) say(tr("In-between"), tr("goes between two frames of one layer each, with something drawn")) else changed()
         }
     }
 
@@ -1797,7 +1797,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
      * join the library as a canvas opens, at once if one is open; a plugin is asked about (Prefs ›
      * Plugins' question), [from] where it came from. [said] hears how many couldn't be.
      */
-    fun importFiles(uris: List<android.net.Uri>, from: String = "Pocket's Import (picker)", said: (Int) -> Unit) {
+    fun importFiles(uris: List<android.net.Uri>, from: String = "Pocket's Import (picker)", said: (Int) -> Unit) { // i18n: literal (where it came from, for the log)
         val context: Application = getApplication()
         viewModelScope.launch {
             val came = withContext(Dispatchers.IO) { uris.map { uri -> uri to bringIn(context, uri) } }
@@ -1863,7 +1863,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         val context: Application = getApplication()
         viewModelScope.launch {
             val kept = withContext(Dispatchers.IO) { copyIn(context, uri)?.let { f -> keepBrushFile(f, providedName(context, uri)) } }
-            if (kept == null) tell("This file could not be read.") else if (session != null) addPendingBrushes()
+            if (kept == null) tell(tr("This file could not be read.")) else if (session != null) addPendingBrushes()
         }
     }
 

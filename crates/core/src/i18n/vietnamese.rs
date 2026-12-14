@@ -1115,10 +1115,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Tiện ích"),
     ("Plugins", "Tiện ích"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Thêm plugin trong giao diện đầy đủ. Mở Tác vụ, Tùy chọn rồi chọn Giao diện.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Bổ sung có thể làm mọi thứ ProCraft có thể làm, bao gồm đọc và thay đổi tác phẩm của bạn, và sử dụng Internet khi bạn cho phép chúng. Chỉ bật bổ sung từ những người bạn tin tưởng.",
     ),
@@ -1169,7 +1165,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft đã dừng"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft đã dừng: {0}.{1}\n\nNhật ký: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Khung vẽ dự án"),
     ("Properties", "Thuộc tính"),
     ("Pull", "Kéo"),

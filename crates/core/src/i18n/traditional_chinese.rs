@@ -1046,10 +1046,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "外掛"),
     ("Plugins", "外掛"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "請在完整介面中加入外掛。依序開啟動作、偏好設定和介面。",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "插件可以做 ProCraft 可以做的一切,包括讀取和更改您的藝術作品,以及在您允許它們之後使用互聯網。 只能從您信任的人那裡啟用插件。",
     ),
@@ -1100,7 +1096,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft 已停止執行"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft 已停止執行：{0}。{1}\n\n記錄：{2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "投放畫布"),
     ("Properties", "屬性"),
     ("Pull", "拉動"),

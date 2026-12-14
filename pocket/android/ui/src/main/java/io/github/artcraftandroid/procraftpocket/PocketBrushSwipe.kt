@@ -129,7 +129,7 @@ fun libraryMenu(showAll: () -> Unit, rename: () -> Unit, share: () -> Unit): Lis
  * Create new library, then Import from Files (a brush, set or library file from the system's picker).
  */
 fun librariesAddMenu(create: () -> Unit, import: () -> Unit): List<List<MenuItem>> = listOf(
-    listOf(MenuItem("Create new library", PcIcons.MenuNewLibrary, act = create), MenuItem("Import from Files", PcIcons.MenuFolder, act = import)),
+    listOf(MenuItem(tr("Create new library"), PcIcons.MenuNewLibrary, act = create), MenuItem(tr("Import from Files"), PcIcons.MenuFolder, act = import)),
 )
 
 /** A row dragged [dx] across let go: open (left past [opens]), closed (right past it), or as it was (null). */

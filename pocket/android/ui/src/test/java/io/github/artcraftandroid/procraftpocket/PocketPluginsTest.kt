@@ -563,7 +563,7 @@ class PocketPluginsTest {
         val say = vm.substringAfter("fun say(bold: String, rest: String,").substringBefore("\n    }\n")
         assertTrue(say.contains("if (!noticeShows(plugins.plugins, kind)) return"))
         // what was done says so; what went wrong goes on saying it
-        assertEquals(2, Regex("say\\(\"Frames\", \"saved to timeline\", io.github.artcraftandroid.procraft.core.NoticeKind.DONE\\)").findAll(vm).count())
+        assertEquals(2, Regex("say\\(tr\\(\"Frames\"\\), tr\\(\"saved to timeline\"\\), io.github.artcraftandroid.procraft.core.NoticeKind.DONE\\)").findAll(vm).count())
         assertTrue(vm.contains("after.words.substringAfterLast(' '), io.github.artcraftandroid.procraft.core.NoticeKind.DONE)"))
     }
 

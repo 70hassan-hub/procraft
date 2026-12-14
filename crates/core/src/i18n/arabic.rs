@@ -1094,10 +1094,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "إضافة"),
     ("Plugins", "الإضافات"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "تُضاف الإضافات في الواجهة الكاملة. افتح الإجراءات، ثم التفضيلات، ثم الواجهة.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "الملحقات يمكن أن تفعل أي شيء ProCraft يمكن أن تفعل، بما في ذلك قراءة وتغيير أعمالك الفنية، واستخدام الإنترنت بمجرد السماح لكل واحد. فقط تشغيل الملحقات من الأشخاص الذين تثق بهم.",
     ),
@@ -1148,7 +1144,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "توقف ProCraft"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "توقف ProCraft: {0}.{1}\n\nالسجل في {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "عرض مساحة الرسم على شاشة خارجية"),
     ("Properties", "الخصائص"),
     ("Pull", "السحب"),

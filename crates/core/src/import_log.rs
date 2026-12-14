@@ -2,6 +2,8 @@
 //! size, what its first bytes say it is, what was tried and why it didn't come in. A person's
 //! "the file wasn't taken" can then be told apart in the log they send.
 
+// i18n: literal file (its words go only to the log)
+
 /// The kind of file `head` (a file's first bytes, 32 are enough) starts as, in plain words.
 pub fn sniffed_kind(head: &[u8]) -> String {
     let starts = |magic: &[u8]| head.starts_with(magic);

@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
                 androidx.core.content.IntentCompat.getParcelableExtra(intent, android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
             else -> null
         } ?: return
+        // i18n: literal (where an import came from, for the log)
         val from = if (intent.action == android.content.Intent.ACTION_SEND) "another app's Share" else "another app's Open with"
         intent.action = null
         // a plugin is asked about where the app stands: it needs no artwork closed

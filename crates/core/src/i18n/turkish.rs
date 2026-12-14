@@ -1118,10 +1118,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Eklenti"),
     ("Plugins", "Eklentiler"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Eklentiler tam arayüzde eklenir. Eylemler, Tercihler ve ardından Arayüz bölümünü açın.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Eklentiler ProCraft'in yapabileceği her şeyi yapabilir, resimlerinizi okumak ve değiştirmek dahil, ve her birine izin verdikten sonra İnternet'i kullanabilir. Sadece güvendiğiniz kişilerden gelen eklentileri etkinleştirin.",
     ),
@@ -1172,7 +1168,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft durdu"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft durdu: {0}.{1}\n\nGünlük: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Proje tuvali"),
     ("Properties", "Özellikler"),
     ("Pull", "Çek"),

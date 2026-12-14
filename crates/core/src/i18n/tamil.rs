@@ -1115,10 +1115,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "செருகுநிரல்"),
     ("Plugins", "செருகுநிரல்கள்"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "செருகுநிரல்களை முழு இடைமுகத்தில் சேர்க்கலாம். செயல்கள், விருப்பங்கள், பிறகு இடைமுகத்தைத் திறக்கவும்.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "சொருகுப்பொருள்கள் ProCraft செய்யக்கூடிய எல்லாவற்றையும் செய்ய முடியும், உங்கள் ஓவியங்களை படிக்கவும் மாற்றவும், மற்றும் இணையத்தை பயன்படுத்தவும் நீங்கள் ஒவ்வொன்றையும் அனுமதிக்கும் போது. நீங்கள் நம்பும் மக்களிடமிருந்து மட்டுமே சொருகுப்பொருள்களை இயக்கவும்.",
     ),
@@ -1169,7 +1165,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft நின்றுவிட்டது"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft நின்றுவிட்டது: {0}.{1}\n\nஅதன் பதிவு: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "வேறொரு திரையில் வரைதளத்தைக் காட்டு"),
     ("Properties", "பண்புகள்"),
     ("Pull", "இருக்கும் வண்ணத்தை இழு"),

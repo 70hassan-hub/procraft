@@ -76,7 +76,10 @@ VISIBLE = re.compile(
 INTERNAL = re.compile(
     r'\b(?:trace|debug|info|warn|error|println|eprintln|assert|assert_eq|assert_ne|panic|'
     r'include_bytes|include_str|write|writeln|cfg|env|option_env)\s*!\s*\([^;\n]*$'
-    r'|\b(?:NSLog|AppLog\.\w+|Log\.\w+|preconditionFailure|fatalError|Suppress)\([^;\n]*$'
+    r'|\b(?:NSLog|AppLog\.\w+|Log\.\w+|logRefused|preconditionFailure|fatalError|Suppress)\([^;\n]*$'
+    # a log call wrapped onto lines of its own, its text first on the next line
+    r'|\b(?:trace|debug|info|warn|error|println|eprintln|panic)\s*!\s*\(\s*$'
+    r'|\b(?:NSLog|AppLog\.\w+|Log\.\w+|logRefused)\(\s*$'
 )
 TEXT = {
     "name", "label", "description", "unit", "at_least", "names", "choices", "group",
@@ -102,6 +105,9 @@ PLIST_TEXT = re.compile(
 def source_file(path):
     name = Path(path).name
     if path.startswith("crates/core/src/i18n/") or name in {"I18n.swift", "I18n.kt", "i18n.rs"} or name.endswith(("_tests.rs", "_test.rs")):
+        return False
+    # tests, in files of their own: tests.rs, tests_*.rs, or a tests/ folder's
+    if name == "tests.rs" or name.startswith("tests_") or "/tests/" in path:
         return False
     return any(path.startswith(folder) and Path(path).suffix in suffixes for folder, suffixes in CODE.items())
 
@@ -213,37 +219,39 @@ def plugin_messages(value, path=()):
             yield value
 
 
+# Each catalog problem is (whether it fails the check on its own, what it is). A message not yet
+# translated (English shows) or no longer used fails only with --complete.
 def catalog_errors(catalog, messages, complete=()):
     if not isinstance(catalog, dict):
-        yield "locales must be a map of language tags to messages"
+        yield True, "locales must be a map of language tags to messages"
         return
     for locale in complete:
         if locale not in catalog:
-            yield f"{locale}: missing locale"
+            yield False, f"{locale}: missing locale"
     for locale, entries in catalog.items():
         if not isinstance(entries, dict):
-            yield f"{locale}: expected a map of messages"
+            yield True, f"{locale}: expected a map of messages"
             continue
         for source, text in entries.items():
             if source not in messages:
-                yield f"{locale}: unknown message {source!r}"
+                yield False, f"{locale}: unknown message {source!r}"
             elif not isinstance(text, str) or not text.strip():
-                yield f"{locale}: missing translation for {source!r}"
+                yield True, f"{locale}: missing translation for {source!r}"
             elif Counter(SLOT.findall(text)) != Counter(SLOT.findall(source)):
-                yield f"{locale}: check the placeholders in {source!r}"
+                yield True, f"{locale}: check the placeholders in {source!r}"
         if locale in complete:
             for source in sorted(messages - entries.keys()):
-                yield f"{locale}: missing translation for {source!r}"
+                yield False, f"{locale}: missing translation for {source!r}"
 
 
 def app_catalog_errors(file, locale, messages):
     if not file.is_file():
-        yield f"{locale}: missing catalog"
+        yield True, f"{locale}: missing catalog"
         return
     strings = [displayed(text, ".rs") for _, _, text in literals(file.read_text(encoding="utf-8"), ".rs")]
     pairs = list(zip(strings[::2], strings[1::2]))
     if len(strings) % 2 or len(dict(pairs)) != len(pairs):
-        yield f"{locale}: expected unique source and translation pairs"
+        yield True, f"{locale}: expected unique source and translation pairs"
     yield from catalog_errors({locale: dict(pairs)}, messages, complete=(locale,))
 
 
@@ -305,6 +313,9 @@ def main():
     parser.add_argument("--base", help="check newly added literals against this revision")
     parser.add_argument("--check-existing", action="store_true", help="check direct UI text throughout the tree")
     parser.add_argument("--catalog", action="store_true", help="print English text grouped by app and plugin")
+    parser.add_argument(
+        "--complete", action="store_true", help="also fail on messages a catalog lacks or no longer uses, listing each"
+    )
     args = parser.parse_args()
     if not (args.base or args.catalog or args.check_existing):
         parser.error("supply --base, --catalog or --check-existing")
@@ -317,11 +328,15 @@ def main():
     widget = set()
     plugins = {}
     failed = False
+    untranslated = 0
     for path in sorted(paths):
         file = ROOT / path
         if not file.is_file() or not source_file(path):
             continue
         code = file.read_text(encoding="utf-8")
+        # a file whose text all goes to the log says so near its top
+        if "i18n: literal file" in code[:2000]:
+            continue
         seen = Counter()
         check = args.base and path in changed
         if check:
@@ -351,14 +366,22 @@ def main():
         messages.update(plugin_messages(manifest))
         bundled = ROOT / "crates/core/bundled-plugins"
         packed = any((bundled / (file.parent.name + suffix)).is_file() for suffix in (".procraft-plugin", ".craft-plugin"))
-        for error in catalog_errors(manifest.get("locales", {}), messages, complete=APP_CATALOGS if packed else ()):
-            print(f"{file.relative_to(ROOT).as_posix()}: {error}", file=sys.stderr)
-            failed = True
+        for fatal, error in catalog_errors(manifest.get("locales", {}), messages, complete=APP_CATALOGS if packed else ()):
+            if fatal or args.complete:
+                print(f"{file.relative_to(ROOT).as_posix()}: {error}", file=sys.stderr)
+                failed = True
+            else:
+                untranslated += 1
     for locale, name in APP_CATALOGS.items():
         path = f"crates/core/src/i18n/{name}.rs"
-        for error in app_catalog_errors(ROOT / path, locale, app):
-            print(f"{path}: {error}", file=sys.stderr)
-            failed = True
+        for fatal, error in app_catalog_errors(ROOT / path, locale, app):
+            if fatal or args.complete:
+                print(f"{path}: {error}", file=sys.stderr)
+                failed = True
+            else:
+                untranslated += 1
+    if untranslated and not args.complete:
+        print(f"{untranslated} catalog entries missing or unused (English shows); --complete lists them", file=sys.stderr)
     if args.catalog:
         resources = ROOT / "android/app/src/main/res/values/strings.xml"
         android = {item.attrib["name"]: "".join(item.itertext()) for item in ElementTree.parse(resources).findall("string")}

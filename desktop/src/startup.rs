@@ -601,6 +601,7 @@ pub fn watch_start(wake: winit::event_loop::EventLoopProxy<()>) {
             } else {
                 format!("its last frame {} ms ago", now.saturating_sub(frame))
             };
+            // i18n: literal (for the log)
             let what = awaited.map_or_else(|| "starting the tablet driver's WinTab".to_owned(), Awaited::words);
             log::info!("{} s after the app started, still {what}; {thread}, {shown}", now / 1000);
             let silent = Duration::from_millis(now.saturating_sub(answer));

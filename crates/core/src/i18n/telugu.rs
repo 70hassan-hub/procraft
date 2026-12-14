@@ -1061,10 +1061,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "ప్లగిన్"),
     ("Plugins", "ప్లగిన్‌లు"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "ప్లగిన్‌లను పూర్తి ఇంటర్‌ఫేస్‌లో జోడించండి. చర్యలు, ప్రాధాన్యతలు, ఆపై ఇంటర్‌ఫేస్ తెరవండి.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "ప్లగ్‌యిన్లు ProCraft చేయగల ఏదైనా చేయగలవు, మీ ఆర్ట్ వర్క్లను చదవటం మరియు మార్చటం కలుపుకొని, మరియు ఇంటర్నెట్‌ను ఉపయోగించుటకు ఒకసారి మీరు ప్రతి దానిని అనుమతించినప్పుడు. మీరు నమ్మిన వ్యక్తుల నుండి మాత్రమే ప్లగ్‌యిన్లను ఆన్ చేయుము.",
     ),
@@ -1112,7 +1108,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft ఆగింది"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft ఆగింది: {0}.{1}\n\nదాని లాగ్: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "మరో తెరపై కాన్వాస్ చూపించు"),
     ("Properties", "లక్షణాలు"),
     ("Pull", "ఉన్న రంగును లాగు"),

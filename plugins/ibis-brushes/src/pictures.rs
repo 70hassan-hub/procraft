@@ -39,7 +39,7 @@ pub fn built() -> &'static [Built] {
         if read.is_none() {
             procraft_plugin::log(
                 procraft_plugin::LogLevel::Warning,
-                "its pictures couldn't be read: round tips instead",
+                "its pictures couldn't be read: round tips instead", // i18n: literal
             );
         }
         read.unwrap_or_default()

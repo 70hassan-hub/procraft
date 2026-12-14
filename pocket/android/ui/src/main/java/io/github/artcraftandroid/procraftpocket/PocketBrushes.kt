@@ -813,7 +813,7 @@ val POCKET_STUDIO_KEYS: List<String> = studioKeys(POCKET_STUDIO)
  * the foot of Properties for each, its label as the title over a choice of its choices.
  */
 fun studioPages(rows: List<PluginBrushControl>): List<StudioPage> = if (rows.isEmpty()) POCKET_STUDIO else POCKET_STUDIO.map { p ->
-    if (p.name != "Properties") p else StudioPage(p.name, p.sections + rows.map { StudioSection(it.label, listOf(StudioRow.Choice(it.key, it.choices))) })
+    if (p.name != tr("Properties")) p else StudioPage(p.name, p.sections + rows.map { StudioSection(it.label, listOf(StudioRow.Choice(it.key, it.choices))) })
 }
 
 /** The Grain page's Moving (0) | Texturized (1). */
@@ -871,7 +871,7 @@ fun BrushStudio(vm: PocketViewModel, session: CanvasSession) {
                     Modifier.padding(top = 2.dp).height(40.dp).clip(CircleShape).background(c.capsule)
                         .clickable { if (session.studioRandomise()) tick++ }.padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Randomise", color = c.glyph, fontSize = 17.sp, maxLines = 1) }
+                ) { Text(tr("Randomise"), color = c.glyph, fontSize = 17.sp, maxLines = 1) }
                 Spacer(Modifier.width(9.dp))
             }
             Row(

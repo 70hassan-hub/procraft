@@ -3,6 +3,7 @@ package io.github.artcraftandroid.procraftpocket
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import io.github.artcraftandroid.procraft.tr
 import androidx.compose.runtime.setValue
 import io.github.artcraftandroid.procraft.canvas.PluginValues
 import io.github.artcraftandroid.procraft.core.ArtworkStore
@@ -184,8 +185,8 @@ class PocketPlugins(
      */
     fun offerFile(bytes: ByteArray?, from: String, refused: (why: String) -> String): String? {
         if (bytes == null) {
-            log(refused("it can't be read"))
-            return "This file can't be read."
+            log(refused("it can't be read")) // i18n: literal
+            return tr("This file can't be read.")
         }
         val o = plugins.inspect(bytes)
         o.refused?.let { why ->
@@ -213,7 +214,7 @@ class PocketPlugins(
 
     /** Removes an imported plugin, its folder and its values; what to say if it couldn't be. */
     fun remove(info: PluginInfo): String? {
-        val forget = plugins.remove(info.id) ?: return "This plugin couldn't be removed."
+        val forget = plugins.remove(info.id) ?: return tr("This plugin couldn't be removed.")
         PluginValues.forget(prefs, forget)
         after()
         return null
@@ -258,4 +259,4 @@ class PocketPlugins(
 /** The log's one line for a plugin file not taken, from [from]: the core's, or a plain one where it can't say. */
 fun refusedLine(from: String, name: String?, size: Long?, head: ByteArray, why: String): String =
     runCatching { io.github.artcraftandroid.procraft.core.importRefusedLine(from, name, size?.toULong(), head, listOf("plugins"), why, null) }
-        .getOrElse { "import refused, from $from: \"$name\"; tried plugins; $why" }
+        .getOrElse { "import refused, from $from: \"$name\"; tried plugins; $why" } // i18n: literal

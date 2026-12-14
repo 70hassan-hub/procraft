@@ -1163,10 +1163,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Plugin", "Pemalam"),
     ("Plugins", "Pemalam"),
     (
-        "Plugins are added in the Full interface (Actions, Prefs, Interface).",
-        "Pemalam ditambah dalam antara muka penuh. Buka Tindakan, Keutamaan, kemudian Antara muka.",
-    ),
-    (
         "Plugins can do anything ProCraft can do, including reading and changing your artworks, and use the internet once you let each one. Only turn on plugins from people you trust.",
         "Plug masuk boleh melakukan apa sahaja yang ProCraft boleh lakukan, termasuk membaca dan mengubah karya seni anda, dan menggunakan internet apabila anda benarkan setiap satu. Hanya aktifkan plug masuk dari orang yang anda percayai.",
     ),
@@ -1217,7 +1213,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("ProCraft stopped", "ProCraft terhenti"),
     ("ProCraft stopped: {0}.{1}\n\nIts log is {2}", "ProCraft terhenti: {0}.{1}\n\nLog: {2}"),
     ("ProCraft.brushLibrary", "ProCraft.brushLibrary"),
-    ("Procreate", "Procreate"),
     ("Project canvas", "Paparkan kanvas pada skrin lain"),
     ("Properties", "Sifat"),
     ("Pull", "Tarik"),

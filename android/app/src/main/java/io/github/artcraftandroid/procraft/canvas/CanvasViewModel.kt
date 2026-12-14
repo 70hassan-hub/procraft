@@ -1079,7 +1079,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     fun isPluginFile(uri: android.net.Uri) = fileName(uri)?.let { name -> pluginEndings.any { name.endsWith(it, ignoreCase = true) } } == true
 
     /** Asks about the plugin file at [uri]: nothing in it runs, and nothing is kept until it is accepted. What can't be imported says why. */
-    fun offerPlugin(uri: android.net.Uri, from: String = "the Plugins page's Import (picker)") {
+    fun offerPlugin(uri: android.net.Uri, from: String = "the Plugins page's Import (picker)") { // i18n: literal (where it came from, for the log)
         viewModelScope.launch {
             val most = io.github.artcraftandroid.procraft.core.pluginFileMostBytes().toLong() + 1
             val bytes = withContext(Dispatchers.IO) {
@@ -7480,17 +7480,17 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull() ?: ByteArray(0)
                 val endings = if (brushes) runCatching { plugins.offBrushFileEndings() }.getOrNull() ?: emptyList() else null
                 io.github.artcraftandroid.procraft.core.importRefusedLine(from, name, size?.toULong(), head, tried, why, endings)
-            }.getOrElse { "import refused, from $from: \"$name\"; tried ${tried.joinToString()}; $why (its facts unread: $it)" }
+            }.getOrElse { "import refused, from $from: \"$name\"; tried ${tried.joinToString()}; $why (its facts unread: $it)" } // i18n: literal
         }
         AppLog.w("import", line)
     }
 
-    fun importBrushes(uri: android.net.Uri, from: String = "the brush library's Import (picker)") {
+    fun importBrushes(uri: android.net.Uri, from: String = "the brush library's Import (picker)") { // i18n: literal (where it came from, for the log)
         viewModelScope.launch {
             if (importBusy || exportShown != null) return@launch
             val name = withContext(Dispatchers.IO) { fileName(uri) }
             importNotice = null
-            val made = withImportCard(name ?: "Untitled") { importBrushesFrom(uri, name, from) }
+            val made = withImportCard(name ?: tr("Untitled")) { importBrushesFrom(uri, name, from) }
             // once the card has gone: what came in, or what a plugin's brush engine couldn't do
             if (made != null) importNotice?.let { tellImport(it) }
             importNotice = null
@@ -11422,10 +11422,10 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Told once when the device has no room for a file brought in. */
         /** Where a file picked in the gallery comes from, as a refused import's log line says it. */
-        const val GALLERY_PICKER = "the gallery's Import (picker)"
+        const val GALLERY_PICKER = "the gallery's Import (picker)" // i18n: literal (for the log)
 
         /** What reads a brush file in turn, as a refused import's log line says it. */
-        private val BRUSH_READERS = listOf("brush files of ours", "other apps' brush files", "plugins' brush engines")
+        private val BRUSH_READERS = listOf("brush files of ours", "other apps' brush files", "plugins' brush engines") // i18n: literal (for the log)
 
         /** Up to [most] of [input]'s first bytes (fewer if it is shorter). */
         fun firstBytes(input: java.io.InputStream, most: Int): ByteArray {

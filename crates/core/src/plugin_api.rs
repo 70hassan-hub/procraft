@@ -1348,8 +1348,13 @@ mod tests {
         // no app around it (the desktop's and the iPad's hosts say nothing): full
         assert_eq!(call(&mut crate::plugin_host::tests::state(), "app.interface", Value::Null).unwrap(), json!("full"));
         let plugins = Plugins::new();
-        let shared =
-            crate::plugin_host::HostShared::new("jane.test".into(), "1.0.0".into(), None, Arc::downgrade(&plugins));
+        let shared = crate::plugin_host::HostShared::new(
+            "jane.test".into(),
+            "1.0.0".into(),
+            None,
+            Arc::downgrade(&plugins),
+            Default::default(),
+        );
         let mut state = crate::plugin_host::tests::state_of(shared);
         assert_eq!(call(&mut state, "app.interface", Value::Null).unwrap(), json!("full"));
         plugins.set_interface(PluginInterface::Pocket);

@@ -213,7 +213,7 @@ fn model_groups(tab: usize, showing: &Showing) -> Vec<Vec<Row>> {
                 // ours comes back whole in another copy of the app; the other package holds no
                 // model yet
                 Button(tr("ProCraft"), None, Some(Act::Share(Format::ModelArtwork))),
-                Button(tr("Procreate"), None, None),
+                Button("Procreate", None, None), // i18n: literal (a file format's name)
                 Button(tr("USDZ"), None, Some(Act::Share(Format::ModelUsdz))),
                 Button(tr("OBJ"), None, Some(Act::Share(Format::ModelObj))),
             ],
@@ -411,7 +411,7 @@ fn groups(tab: usize, showing: &Showing, prefs: &Prefs) -> Vec<Vec<Row>> {
             vec![
                 Heading(tr("Share Image")),
                 Button(tr("ProCraft"), None, Some(Act::Share(Format::Procraft))),
-                Button(tr("Procreate"), None, Some(Act::Share(Format::Package))),
+                Button("Procreate", None, Some(Act::Share(Format::Package))), // i18n: literal (a file format's name)
                 Button(tr("PSD"), None, Some(Act::Share(Format::Psd))),
                 Button(tr("PDF"), None, Some(Act::Share(Format::Pdf))),
                 Button(tr("JPEG"), None, Some(Act::Share(Format::Jpeg))),

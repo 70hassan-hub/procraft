@@ -87,7 +87,7 @@ fun startPluginFilter(vm: PocketViewModel, session: CanvasSession, id: String, o
     val dir = (vm.screen as? PocketScreen.Canvas)?.dir
     vm.viewModelScope.launch {
         val why = withContext(Dispatchers.IO) {
-            runCatching { session.pluginFilterStart(vm.plugins.plugins, id, dir) }.getOrElse { "The filter couldn't start." }
+            runCatching { session.pluginFilterStart(vm.plugins.plugins, id, dir) }.getOrElse { tr("The filter couldn't start.") }
         }
         why?.let(vm::tell)
         if (session.adjustmentShown().adjustment == Adjustment.PLUGIN) opened() else session.takeFailure()?.let(vm::tell)
