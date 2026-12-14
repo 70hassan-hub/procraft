@@ -719,6 +719,102 @@ fn the_rough_night_outline_brush_draws_a_cream_body_inside_a_black_outline() {
     }
 }
 
+/// The brush a tester shared as a picture of its code ("for design", 14.1.0): a Double brush whose
+/// own colour is a pale pink (#FFF6F6, opaque), with neither Select outline colour nor Fill with
+/// current colour, a 2.8 px absolute outline and no colour jitter.
+fn for_design() -> crate::format::Ibis {
+    let found = crate::brush::brushes_in(include_bytes!("fixtures/for-design.png"));
+    assert_eq!(found.len(), 1, "one code in the picture");
+    let ibis = found[0].clone();
+    assert_eq!(ibis.name, "for design");
+    assert_eq!((ibis.kind(), ibis.colour(), ibis.blend()), (Kind::Double, [255, 246, 246, 255], 0));
+    assert!((ibis.get("thickness") - 9.1).abs() < 1e-4 && (ibis.get("shadow_size") - 2.8).abs() < 1e-4);
+    let (select, absolute) = (crate::format::switch::SELECT_SHADOW_COLOUR, crate::format::switch::ABSOLUTE_SHADOW);
+    assert_eq!(ibis.switches() & (select | absolute), absolute);
+    assert_eq!(ibis.switches_b() & crate::format::switch::FILL_WITH_CURRENT, 0);
+    for key in ["jitter_hue", "jitter_saturation", "jitter_brightness", "opacity"] {
+        assert_eq!(ibis.get(key), if key == "opacity" { 1.0 } else { 0.0 }, "{key}");
+    }
+    ibis
+}
+
+/// The dabs of a stroke of `ibis` through `points`, a sample a frame at full pressure, 9.1 px across
+/// (its thickness) in `colour`.
+fn for_design_stroke(ibis: &crate::format::Ibis, points: &[(f32, f32)], colour: [f32; 3]) -> Vec<Dab> {
+    let b = Rc::new(load(&crate::brush::data_of(ibis, &[None, None, None])).unwrap());
+    let mut s = Stroke::new(b, Begin { colour, diameter: 9.1, seed: 7, canvas: [0.0; 2] });
+    let samples: Vec<Sample> = points
+        .iter()
+        .enumerate()
+        .map(|(k, &(x, y))| Sample { x, y, pressure: 1.0, ms: k as f64 * 1000.0 / 60.0 })
+        .collect();
+    s.add(&samples);
+    s.finish();
+    std::mem::take(&mut s.out)
+}
+
+/// "for design" drawn with the colour black, then with a salmon (#C67766), as the tester had them
+/// (black the colour, salmon the second): its body is its own pale pink both times and its outline
+/// the colour, as the app it came from draws it (the tester's screenshot shows the same #FFF6F6
+/// there, with black).
+#[test]
+fn the_for_design_brush_draws_its_own_pale_pink_body_whatever_the_colour() {
+    let ibis = for_design();
+    let (black, salmon, pale) =
+        ([0.0; 3], [198.0 / 255.0, 119.0 / 255.0, 102.0 / 255.0], [1.0, 246.0 / 255.0, 246.0 / 255.0]);
+    let (w, h, y) = (480, 300, 150.0);
+    let points: Vec<(f32, f32)> = (0..=40).map(|k| (60.0 + k as f32 * 9.0, y)).collect();
+    let near = |p: [f32; 3], c: [f32; 3]| (0..3).all(|k| (p[k] - c[k]).abs() < 0.01);
+    for colour in [black, salmon] {
+        let px = painted(&for_design_stroke(&ibis, &points, colour), w, h, [1.0; 3]);
+        let at = |dy: f32| px[(y + dy) as usize * w + 240];
+        for dy in [-4.0, -2.0, 0.0, 2.0] {
+            let p = at(dy);
+            assert!(near(p, pale), "the body {dy} px across is its own #FFF6F6 with the colour {colour:?}: {p:?}");
+        }
+        for dy in [-7.0, 6.0] {
+            let p = at(dy);
+            assert!(near(p, colour), "the outline {dy} px across is the colour {colour:?}: {p:?}");
+        }
+        for dy in [-10.0, 10.0] {
+            assert_eq!(at(dy), [1.0; 3], "nothing past the outline, {dy} px across");
+        }
+    }
+}
+
+/// "for design" drawn down, then across it: the second stroke's outline goes behind the first's
+/// body where they cross (that body stays pale pink), its own body over the first's outline, and
+/// its outline black past the first stroke.
+#[test]
+fn the_for_design_brush_s_outline_goes_behind_an_earlier_stroke_s_body() {
+    let ibis = for_design();
+    let (w, h) = (300, 300);
+    let down: Vec<(f32, f32)> = (0..=30).map(|k| (150.0, 30.0 + k as f32 * 8.0)).collect();
+    let across: Vec<(f32, f32)> = (0..=30).map(|k| (30.0 + k as f32 * 8.0, 150.0)).collect();
+    let (first, second) = (for_design_stroke(&ibis, &down, [0.0; 3]), for_design_stroke(&ibis, &across, [0.0; 3]));
+    let px = layered(&[first, second.clone()], w, h);
+    let at = |x: usize, y: usize| -> [f32; 3] {
+        let p = px[y * w + x];
+        std::array::from_fn(|k| p[k] + (1.0 - p[3]))
+    };
+    let pale = [1.0, 246.0 / 255.0, 246.0 / 255.0];
+    let near = |p: [f32; 3], c: [f32; 3]| (0..3).all(|k| (p[k] - c[k]).abs() < 0.01);
+    // the second stroke's outline band (6.5 px off its middle) over the first's body
+    for (x, y) in [(148, 143), (152, 156), (150, 143), (150, 156)] {
+        assert!(near(at(x, y), pale), "the first stroke's body at ({x}, {y}) stays pale pink: {:?}", at(x, y));
+    }
+    // the second stroke's body over the first's outline, 6.5 px off the first's middle
+    for (x, y) in [(143, 150), (156, 150)] {
+        assert!(near(at(x, y), pale), "the second stroke's body at ({x}, {y}) is over: {:?}", at(x, y));
+    }
+    // past the first stroke, the second's outline is black
+    for (x, y) in [(100, 143), (200, 156)] {
+        assert!(near(at(x, y), [0.0; 3]), "the second stroke's outline at ({x}, {y}): {:?}", at(x, y));
+    }
+    assert!(second.iter().any(|d| d.flags & BEHIND != 0), "the outline's dabs are laid behind");
+    assert!(second.iter().all(|d| d.flags & BEHIND == 0 || d.colour == [0.0; 3]), "only the outline's are");
+}
+
 /// A stroke's dabs from `samples` (x, ms) along y 50 at `pressure`, a brush `diameter` across, on a
 /// canvas `canvas` (width, height) across.
 fn stroke_with(b: &Rc<Brush>, diameter: f32, samples: &[(f32, f32)], pressure: f32, canvas: [f32; 2]) -> Vec<Dab> {

@@ -2343,6 +2343,100 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A Double brush a tester shared as a picture of its code ("for design"), brought in as the app
+    /// brings a picture in and drawn through the bundled plugin, with the colour black and a salmon
+    /// second colour (#C67766), then with the salmon as the colour: its body is the brush's own pale
+    /// pink (#FFF6F6) both times, as the app it came from draws it, and its outline the colour. The
+    /// second colour plays no part. A stroke across the first then lays its outline behind the
+    /// first's body.
+    #[test]
+    fn a_double_qr_code_brush_s_body_is_its_own_colour_whatever_the_colours() {
+        let Ok(gpu) = procraft_gpu::Gpu::headless() else { return };
+        let s = crate::CanvasSession::new(200, 120);
+        {
+            let mut st = s.shared.lock();
+            st.window_size = (200, 120);
+            st.view = Some(procraft_engine::view::View::fit((200, 120), (200, 120)));
+            st.gpu = Some(gpu);
+            st.ensure_canvas();
+        }
+        let dir = std::env::temp_dir().join(format!("procraft-qr-body-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let plugins = crate::Plugins::with_store(dir.to_string_lossy().into_owned());
+        let packed = crate::bundled::BUNDLED.iter().find(|(name, _)| *name == "ibis-brushes").unwrap().1;
+        assert_eq!(plugins.install(packed.to_vec()), None);
+        let id = plugins.plugins().into_iter().find(|p| p.name == "ibisPaint brushes").unwrap().id;
+        assert!(plugins.set_on(id, true));
+        crate::plugin_migrate_tests::settled(&plugins);
+        s.use_plugins(Arc::clone(&plugins));
+        let picture = include_bytes!("../../../plugins/ibis-brushes/src/fixtures/for-design.png");
+        let read = crate::read_brushes(picture.to_vec(), Some("for_design.png".to_owned())).unwrap();
+        let set = s.add_brushes_read(read, 0).unwrap();
+        assert!(s.select_brush(set, 0));
+        s.wait_for_look();
+        let layer = s.add_layer();
+        let salmon = [198_u8, 119, 102];
+        let [r, g, b] = salmon.map(|v| f32::from(v) / 255.0);
+        s.set_secondary_color(r, g, b);
+        for (y, colour) in [(40_usize, [0_u8; 3]), (85, salmon)] {
+            let [r, g, b] = colour.map(|v| f32::from(v) / 255.0);
+            s.set_color(r, g, b);
+            let at = |x: f32| crate::PenSample {
+                x,
+                y: y as f32,
+                pressure: 1.0,
+                tilt: 0.0,
+                orientation: 0.0,
+                time_ms: f64::from(x) * 2.0,
+                roll: 0.0,
+            };
+            s.stroke_begin(crate::PointerKind::Stylus, vec![at(20.0)]);
+            s.stroke_add((21..=180).map(|x| at(x as f32)).collect());
+            s.stroke_end(vec![]);
+            let px = s.shared.lock().layer_pixels(procraft_engine::document::LayerId(layer)).unwrap();
+            let pixel =
+                |x: usize, y: usize| -> [u8; 4] { px[(y * 200 + x) * 4..(y * 200 + x) * 4 + 4].try_into().unwrap() };
+            let near = |p: [u8; 4], c: [u8; 3]| p[3] >= 252 && (0..3).all(|k| p[k].abs_diff(c[k]) <= 3);
+            // down the middle of the stroke: the outline in the colour, the body, the outline again
+            let column: Vec<(usize, [u8; 4])> =
+                (y - 20..y + 20).map(|yy| (yy, pixel(100, yy))).filter(|(_, p)| p[3] >= 252).collect();
+            assert!(column.len() > 8, "the stroke laid ink: {column:?}");
+            let (top, bottom) = (column[0].1, column[column.len() - 1].1);
+            assert!(near(top, colour) && near(bottom, colour), "its edges the colour {colour:?}: {top:?} {bottom:?}");
+            let middle = pixel(100, y);
+            assert!(near(middle, [255, 246, 246]), "its body the brush's own #FFF6F6 with {colour:?}: {middle:?}");
+            assert!(!near(middle, salmon), "not the second colour");
+        }
+        // a black stroke up across both: its outline goes behind the first stroke's body (that stays
+        // pale pink where the outline crosses it), as the plugin lays it since 1.0.5
+        s.set_color(0.0, 0.0, 0.0);
+        let up = |y: f32| crate::PenSample {
+            x: 100.0,
+            y,
+            pressure: 1.0,
+            tilt: 0.0,
+            orientation: 0.0,
+            time_ms: f64::from(110.0 - y) * 2.0,
+            roll: 0.0,
+        };
+        s.stroke_begin(crate::PointerKind::Stylus, vec![up(110.0)]);
+        s.stroke_add((2..110).rev().map(|y| up(y as f32)).collect());
+        s.stroke_end(vec![]);
+        let px = s.shared.lock().layer_pixels(procraft_engine::document::LayerId(layer)).unwrap();
+        let pixel =
+            |x: usize, y: usize| -> [u8; 4] { px[(y * 200 + x) * 4..(y * 200 + x) * 4 + 4].try_into().unwrap() };
+        let near = |p: [u8; 4], c: [u8; 3]| p[3] >= 252 && (0..3).all(|k| p[k].abs_diff(c[k]) <= 3);
+        // its outline, where it runs over the clear layer between the two strokes
+        let outline: Vec<usize> = (80..120).filter(|&x| near(pixel(x, 62), [0; 3])).collect();
+        assert!(outline.iter().any(|&x| x < 100) && outline.iter().any(|&x| x > 100), "its outline: {outline:?}");
+        for x in outline {
+            let p = pixel(x, 40);
+            assert!(near(p, [255, 246, 246]), "the first stroke's body at ({x}, 40) stays under its outline: {p:?}");
+        }
+        assert!(near(pixel(100, 40), [255, 246, 246]), "its own body over it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A Krita colour smudge brush moves the paint it goes over: dragged from red into the clear, it
     /// lays the red where there was nothing, whatever the colour; within a selection, only inside it.
     #[test]
