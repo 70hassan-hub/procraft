@@ -22,7 +22,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUNDLED = 'crates/core/bundled-plugins'
-MANIFEST = 'craft-extension.json'
+MANIFESTS = ('craft-extension.json', 'manifest.json')
 
 
 def git(*args, binary=False):
@@ -42,9 +42,13 @@ def last_release():
 
 
 def version_of(packed):
-    """The version a packed plugin's manifest says."""
+    """The version a packed plugin's manifest says (an older package's or a newer one's name)."""
     with zipfile.ZipFile(io.BytesIO(packed)) as z:
-        return json.loads(z.read(MANIFEST).decode('utf-8'))['version']
+        names = set(z.namelist())
+        manifest = next((m for m in MANIFESTS if m in names), None)
+        if manifest is None:
+            sys.exit(f'a packed plugin has no manifest ({", ".join(MANIFESTS)})')
+        return json.loads(z.read(manifest).decode('utf-8'))['version']
 
 
 def version_key(version):
