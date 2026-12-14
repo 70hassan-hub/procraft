@@ -216,7 +216,9 @@ impl State {
     /// moved), the pen held as `pen` says (none: a pointer that doesn't tell).
     fn hover_turn(&self, heading: Option<f32>, pen: Option<CursorPen>) -> f32 {
         let view = self.view_turn();
-        let pen = pen.map(|p| HeldPen { azimuth: p.azimuth, roll: p.roll });
+        // (a pen's direction or roll not a number taken for none, as its samples' are)
+        let turn = |v: f32| if v.is_finite() { v } else { 0.0 };
+        let pen = pen.map(|p| HeldPen { azimuth: turn(p.azimuth), roll: turn(p.roll) });
         // a way on the screen is that much less turned on the canvas
         let angle = hover_angle(self.brush(self.tool), heading.map(|h| h - view), pen, view);
         self.cursor_turn_for(angle)

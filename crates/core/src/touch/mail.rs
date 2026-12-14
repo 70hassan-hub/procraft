@@ -39,6 +39,21 @@ pub(crate) enum Input {
 }
 
 impl Input {
+    /// The input with each sample's odd values made plain ([`PenSample::sane`]): whatever a pen
+    /// sends, nothing past here meets a pressure, lean or turn it cannot take.
+    fn sane(self) -> Input {
+        let sane = |samples: Vec<PenSample>| -> Vec<PenSample> { samples.into_iter().map(PenSample::sane).collect() };
+        match self {
+            Input::Down(id, kind, samples) => Input::Down(id, kind, sane(samples)),
+            Input::Moves(moves) => {
+                Input::Moves(moves.into_iter().map(|m| TouchMove { samples: sane(m.samples), ..m }).collect())
+            }
+            Input::Move(id, samples) => Input::Move(id, sane(samples)),
+            Input::Up(id, samples) => Input::Up(id, sane(samples)),
+            other => other,
+        }
+    }
+
     /// The host's clock as this input tells it (ms), if it does.
     fn time_ms(&self) -> Option<f64> {
         let last = |samples: &[PenSample]| samples.last().map(|s| s.time_ms);
@@ -88,6 +103,7 @@ impl CanvasSession {
     /// before it, if the canvas is free within [`WAIT_MOST`]; else kept. What the touches asked of
     /// the app, from the input taken.
     pub(crate) fn take_input(&self, input: Input) -> Vec<TouchCommand> {
+        let input = input.sane();
         if !self.shared.touch_mail_on() {
             return self.run_input(input);
         }

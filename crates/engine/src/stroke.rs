@@ -2382,7 +2382,9 @@ impl StrokeBuilder {
         if self.steady || self.exact {
             self.pressure = Some(pressure);
         }
-        let (tilt, azimuth) = if pen { (s.tilt, s.azimuth) } else { (0.0, 0.0) };
+        // (a lean or direction not a number taken for none, whoever handed the sample in)
+        let plain = |v: f32| if v.is_finite() { v } else { 0.0 };
+        let (tilt, azimuth) = if pen { (plain(s.tilt), plain(s.azimuth)) } else { (0.0, 0.0) };
         let roll = if pen && s.roll.is_finite() { s.roll } else { 0.0 };
         // a brush turned by the barrel notes where it was as the stroke began
         if self.roll_turns && self.roll_from.is_none() {

@@ -7268,4 +7268,51 @@ mod tests {
         assert_eq!(said, vec![TouchCommand::QuickMenuLetGo { x: 700.0, y: 600.0, run: false }]);
         assert!(s.touches().down.is_empty());
     }
+
+    /// What a pen may legally send, odd as some of it is.
+    const ODD: [f32; 8] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 0.0, 1.5, 4096.0, f32::MAX];
+
+    fn odd(x: f32, v: f32, ms: f64) -> PenSample {
+        PenSample { x, y: 100.0, pressure: v, tilt: v, orientation: v, time_ms: ms, roll: v }
+    }
+
+    #[test]
+    fn a_pens_odd_values_are_made_plain() {
+        for v in ODD {
+            let s = odd(10.0, v, 0.0).sane();
+            assert!((0.0..=1.0).contains(&s.pressure), "{v}: pressure {}", s.pressure);
+            assert!((0.0..=std::f32::consts::FRAC_PI_2).contains(&s.tilt), "{v}: tilt {}", s.tilt);
+            assert!(s.orientation.is_finite() && s.roll.is_finite(), "{v}: {s:?}");
+            assert_eq!((s.x, s.y, s.time_ms), (10.0, 100.0, 0.0));
+        }
+        // a pressure not a number is no press: the pen hovers
+        assert_eq!(odd(10.0, f32::NAN, 0.0).sane().pressure, 0.0);
+        // plain values are left as they are
+        let plain = PenSample { x: 1.0, y: 2.0, pressure: 0.4, tilt: 0.3, orientation: -2.0, time_ms: 5.0, roll: 1.0 };
+        let made = plain.sane();
+        assert_eq!((made.pressure, made.tilt, made.orientation, made.roll), (0.4, 0.3, -2.0, 1.0));
+    }
+
+    #[test]
+    fn a_pens_odd_values_paint_or_hover_and_never_break_a_stroke() {
+        for kind in [PointerKind::Stylus, PointerKind::StylusEraser] {
+            let s = session();
+            for (k, v) in ODD.into_iter().enumerate() {
+                let ms = k as f64 * 1000.0;
+                s.touch_down(1, kind, vec![odd(100.0, v, ms)]);
+                s.touch_moves(vec![TouchMove {
+                    id: 1,
+                    samples: vec![odd(120.0, v, ms + 8.0), odd(140.0, v, ms + 16.0)],
+                }]);
+                s.stroke_predict(vec![odd(150.0, v, ms + 24.0)]);
+                let out = s.touch_up(1, vec![odd(160.0, v, ms + 32.0)]);
+                // a press past full paints at full; none, less or not a number only hovers
+                let presses = v > 0.0;
+                assert_eq!(out.contains(&TouchCommand::StrokeEnded), presses, "{kind:?} {v}: {out:?}");
+                assert!(s.touches().down.is_empty(), "{kind:?} {v}");
+                s.touch_pen_hover(Some(PenHover { x: 150.0, y: 100.0, height: v, time_ms: ms + 40.0 }));
+                s.touch_pen_hover(None);
+            }
+        }
+    }
 }

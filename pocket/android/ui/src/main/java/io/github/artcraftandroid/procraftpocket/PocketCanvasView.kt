@@ -9,7 +9,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import io.github.artcraftandroid.procraft.canvas.NativeWindows
 import io.github.artcraftandroid.procraft.canvas.palmContact
-import io.github.artcraftandroid.procraft.canvas.penLean
+import io.github.artcraftandroid.procraft.canvas.penSamples
 import io.github.artcraftandroid.procraft.canvas.pointerKindOf
 import io.github.artcraftandroid.procraft.canvas.tiltKnown
 import io.github.artcraftandroid.procraft.core.CanvasSession
@@ -257,21 +257,7 @@ class PocketCanvasView(context: Context, private val session: CanvasSession) : S
         postDelayed(touchTick, (due - SystemClock.uptimeMillis()).toLong().coerceAtLeast(0L))
     }
 
-    private fun samples(e: MotionEvent, i: Int): List<PenSample> {
-        val out = ArrayList<PenSample>(e.historySize + 1)
-        for (h in 0 until e.historySize) {
-            out += PenSample(
-                e.getHistoricalX(i, h),
-                e.getHistoricalY(i, h),
-                e.getHistoricalPressure(i, h),
-                penLean(e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, h), e.getHistoricalOrientation(i, h)),
-                e.getHistoricalOrientation(i, h),
-                e.getHistoricalEventTime(h).toDouble(),
-            )
-        }
-        out += PenSample(e.getX(i), e.getY(i), e.getPressure(i), penLean(e.getAxisValue(MotionEvent.AXIS_TILT, i), e.getOrientation(i)), e.getOrientation(i), e.eventTime.toDouble())
-        return out
-    }
+    private fun samples(e: MotionEvent, i: Int): List<PenSample> = penSamples(e, i)
 
     private companion object {
         const val TAG = "ProCraftPocket"

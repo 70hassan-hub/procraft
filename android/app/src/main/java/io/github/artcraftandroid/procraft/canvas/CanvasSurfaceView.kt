@@ -38,8 +38,13 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     private var windowHeight = 0
     private var windowRotation = Surface.ROTATION_0
 
-    /** Predicts where the pen is going, so the stroke can be drawn ahead of the latest input. */
-    private val predictor = MotionEventPredictor.newInstance(this)
+    /**
+     * Predicts where the pen is going, so the stroke can be drawn ahead of the latest input: the
+     * library's own filter ([libraryPredictor]), left off if it ever fails.
+     */
+    private val predictor = Guarded<MotionEventPredictor>({ libraryPredictor(context) }) { fault ->
+        AppLog.e("touch", "the stroke's prediction failed; strokes go on without it", fault)
+    }
 
     /** The pen is hovering over the canvas. */
     private var penHovering = false
@@ -449,12 +454,21 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
+    override fun onTouchEvent(e: MotionEvent): Boolean = try {
+        touchEvent(e)
+    } catch (fault: RuntimeException) {
+        // whatever a pen (or anything else) sends: its touches are let go, the app keeps going, the log says why
+        AppLog.e("touch", "a touch failed here; its touches let go", fault)
+        runCatching { session?.touchCancel() }
+        true
+    }
+
+    private fun touchEvent(e: MotionEvent): Boolean {
         val s = session ?: return true
         // Edit Layout moves the bars: the canvas takes no touch (no colour picked, nothing painted)
         if (vm.editingLayout) return true
         if (penButton(e)) return true
-        predictor.record(e)
+        predictor.use { it.record(e) }
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             // the strokes' sound, resting while none was drawn, wakes for this one
             vm.canvasTouched()
@@ -639,7 +653,12 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
         }
     }
 
-    override fun onGenericMotionEvent(e: MotionEvent): Boolean = penButton(e) || super.onGenericMotionEvent(e)
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean = try {
+        penButton(e) || super.onGenericMotionEvent(e)
+    } catch (fault: RuntimeException) {
+        AppLog.e("touch", "a pen's event failed here", fault)
+        true
+    }
 
     /** The pen or the mouse hovering over the canvas shows the brush cursor where it would paint. */
     override fun onHoverEvent(e: MotionEvent): Boolean = try {
@@ -647,6 +666,9 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     } catch (fault: io.github.artcraftandroid.procraft.core.InternalException) {
         // as for a touch: the hover is let go, the app keeps going, the log says why
         io.github.artcraftandroid.procraft.AppLog.e("touch", "a pen's hover failed in the core", fault)
+        true
+    } catch (fault: RuntimeException) {
+        AppLog.e("touch", "a pen's hover failed here", fault)
         true
     }
 
@@ -726,7 +748,7 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     /** Draws the predicted next samples of the stroke ahead of it (replaced at the next input). */
     private fun predict(s: CanvasSession) {
         removeCallbacks(predictionOver)
-        val p = predictor.predict() ?: return
+        val p = predictor.use { it.predict() } ?: return
         try {
             val i = p.findPointerIndex(strokePointer)
             if (i >= 0) s.strokePredict(samples(p, i))
@@ -765,6 +787,8 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
         if (isPenOf(e, i)) {
             val axes = device?.motionRanges.orEmpty().filter { it.source and e.source != 0 }.map { MotionEvent.axisToString(it.axis) }.distinct()
             AppLog.i(TAG, "its axes: ${axes.joinToString().ifEmpty { "none said" }}")
+            // what each of the axes its strokes read ranges over, and whether the system would predict for it
+            AppLog.i(TAG, penRangesFacts(penRanges(device, e.source), systemPredicts(context, e.deviceId, e.source)))
             // and the keys its buttons may come as, and whether the system hands its buttons on at all
             val has = device?.hasKeys(*PEN_BUTTON_KEYS)
             val keys = PEN_BUTTON_KEYS.filterIndexed { k, _ -> has?.getOrNull(k) == true }.map { android.view.KeyEvent.keyCodeToString(it) }
@@ -785,21 +809,7 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     }
 
     /** The pointer's samples in this event: the batched ones since the last event, then the latest. */
-    private fun samples(e: MotionEvent, i: Int): List<PenSample> {
-        val out = ArrayList<PenSample>(e.historySize + 1)
-        for (h in 0 until e.historySize) {
-            out += PenSample(
-                e.getHistoricalX(i, h),
-                e.getHistoricalY(i, h),
-                e.getHistoricalPressure(i, h),
-                penLean(e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, h), e.getHistoricalOrientation(i, h)),
-                e.getHistoricalOrientation(i, h),
-                e.getHistoricalEventTime(h).toDouble(),
-            )
-        }
-        out += PenSample(e.getX(i), e.getY(i), e.getPressure(i), penLean(e.getAxisValue(MotionEvent.AXIS_TILT, i), e.getOrientation(i)), e.getOrientation(i), e.eventTime.toDouble())
-        return out
-    }
+    private fun samples(e: MotionEvent, i: Int): List<PenSample> = penSamples(e, i)
 
     private companion object {
         const val TAG = "ProCraft"

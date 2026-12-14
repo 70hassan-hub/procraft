@@ -178,19 +178,5 @@ class PadSurfaceView(context: Context, private val vm: CanvasViewModel) : Surfac
         return true
     }
 
-    private fun samples(e: MotionEvent, i: Int): List<PenSample> {
-        val out = ArrayList<PenSample>(e.historySize + 1)
-        for (h in 0 until e.historySize) {
-            out += PenSample(
-                e.getHistoricalX(i, h),
-                e.getHistoricalY(i, h),
-                e.getHistoricalPressure(i, h),
-                penLean(e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, h), e.getHistoricalOrientation(i, h)),
-                e.getHistoricalOrientation(i, h),
-                e.getHistoricalEventTime(h).toDouble(),
-            )
-        }
-        out += PenSample(e.getX(i), e.getY(i), e.getPressure(i), penLean(e.getAxisValue(MotionEvent.AXIS_TILT, i), e.getOrientation(i)), e.getOrientation(i), e.eventTime.toDouble())
-        return out
-    }
+    private fun samples(e: MotionEvent, i: Int): List<PenSample> = penSamples(e, i)
 }

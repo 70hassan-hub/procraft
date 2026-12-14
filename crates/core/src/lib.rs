@@ -537,6 +537,24 @@ pub struct PenSample {
     pub roll: f32,
 }
 
+impl PenSample {
+    /// The sample with what a pen may send that nothing here expects made plain: a pressure past
+    /// 0..1 held to it (one not a number taken for none, so the pen hovers), a
+    /// lean not a number or past flat taken for upright or flat, a direction or roll not a number
+    /// taken for none. Where it is and when are left as they are (a sample with no place or time
+    /// is dropped further on).
+    pub(crate) fn sane(self) -> PenSample {
+        let turn = |v: f32| if v.is_finite() { v } else { 0.0 };
+        PenSample {
+            pressure: if self.pressure.is_nan() { 0.0 } else { self.pressure.clamp(0.0, 1.0) },
+            tilt: if self.tilt.is_finite() { self.tilt.clamp(0.0, std::f32::consts::FRAC_PI_2) } else { 0.0 },
+            orientation: turn(self.orientation),
+            roll: turn(self.roll),
+            ..self
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum PointerKind {
     Finger,
@@ -3681,7 +3699,7 @@ impl CanvasSession {
         if self.shared.touch_input_kept() {
             return;
         }
-        let samples = self.pen_predicted(samples);
+        let samples = self.pen_predicted(samples.into_iter().map(PenSample::sane).collect());
         if self.shared.pen_waits_for_frames() {
             self.shared.queue_input(samples, true);
             return;
