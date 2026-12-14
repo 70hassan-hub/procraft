@@ -1,5 +1,6 @@
 {
   "sets": {
+    "Arabic Calligraphy": "Khat Arab",
     "Abstract": "Abstrak",
     "Airbrushing": "Semburan Udara",
     "Artistic": "Artistik",
@@ -48,6 +49,18 @@
     "Watercolour": "Cat Air Klasik"
   },
   "brushes": {
+    "Naskh": "Naskh",
+    "Fine Naskh": "Fine Naskh",
+    "Thuluth": "Thuluth",
+    "Jali Thuluth": "Jali Thuluth",
+    "Ruqah": "Ruqah",
+    "Diwani": "Diwani",
+    "Jali Diwani": "Jali Diwani",
+    "Nastaliq": "Nastaliq",
+    "Square Kufi": "Square Kufi",
+    "Tashkil": "Tashkil",
+    "Nuqta": "Nuqta",
+    "Dry Qalam": "Dry Qalam",
     "2B Compressed": "2B Mampat",
     "4B Compressed": "4B Mampat",
     "6B Compressed": "6B Mampat",

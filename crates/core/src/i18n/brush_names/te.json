@@ -1,5 +1,6 @@
 {
   "sets": {
+    "Arabic Calligraphy": "అరబిక్ కాలిగ్రఫీ",
     "Abstract": "అబ్‌స్ట్రాక్ట్",
     "Airbrushing": "ఎయిర్బ్రషింగ్",
     "Artistic": "కళాత్మక",
@@ -48,6 +49,18 @@
     "Watercolour": "పాత నీటిరంగు"
   },
   "brushes": {
+    "Naskh": "Naskh",
+    "Fine Naskh": "Fine Naskh",
+    "Thuluth": "Thuluth",
+    "Jali Thuluth": "Jali Thuluth",
+    "Ruqah": "Ruqah",
+    "Diwani": "Diwani",
+    "Jali Diwani": "Jali Diwani",
+    "Nastaliq": "Nastaliq",
+    "Square Kufi": "Square Kufi",
+    "Tashkil": "Tashkil",
+    "Nuqta": "Nuqta",
+    "Dry Qalam": "Dry Qalam",
     "2B Compressed": "2B కంప్రెస్డ్",
     "4B Compressed": "4B కంప్రెస్డ్",
     "6B Compressed": "6B కంప్రెస్డ్",

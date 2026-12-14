@@ -3,6 +3,8 @@
 //! stand-ins), then ours from before, which a library holds in one set after them (see
 //! [`crate::brush_library::LibrarySet::shipped`]).
 
+pub(crate) mod qalam;
+
 use std::sync::{Arc, LazyLock};
 
 use procraft_engine::brush::{Notches, PressureCurve};
@@ -110,6 +112,8 @@ static SHIPPED: LazyLock<Arc<Vec<BrushSet>>> = LazyLock::new(|| {
     let started = std::time::Instant::now();
     let mut sets = library();
     sets.extend(stock_sets());
+    // Append only. Existing origin indices are part of saved artwork.
+    sets.push(qalam::set());
     log::info!("the stock brushes made in {} ms", started.elapsed().as_millis());
     Arc::new(sets)
 });
@@ -141,7 +145,8 @@ mod tests {
             assert_eq!(sets[s].brushes, set.brushes, "{}", set.name);
         }
         let stock = &sets[LEGACY_SETS..];
-        assert_eq!(stock.len(), crate::stock_brushes::SETS.len());
+        assert_eq!(stock.len(), crate::stock_brushes::SETS.len() + 1);
+        assert_eq!(stock.last().unwrap().name, qalam::NAME);
         assert!(stock.iter().all(|set| !set.brushes.is_empty()));
         // no two sets of the same name, nor two brushes in a set
         let mut names: Vec<&str> = stock.iter().map(|s| s.name).collect();
@@ -245,7 +250,9 @@ mod tests {
         let mut by_id: std::collections::HashMap<(u64, Option<u64>), &procraft_engine::brush::Pixels> =
             std::collections::HashMap::new();
         let mut shared = 0;
-        for b in sets[LEGACY_SETS..].iter().flat_map(|s| &s.brushes) {
+        // Only generated stand-ins have a foreign source key. The new
+        // qalam set consists of original procedural tips.
+        for b in sets[LEGACY_SETS..].iter().take(crate::stock_brushes::SETS.len()).flat_map(|s| &s.brushes) {
             for source in [&b.shape.source, &b.grain.source].into_iter().flatten() {
                 assert!(source.stand_in_for.is_some(), "{}", b.name);
                 match by_id.get(&(source.id, source.stand_in_for)) {

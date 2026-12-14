@@ -1,5 +1,6 @@
 {
   "sets": {
+    "Arabic Calligraphy": "عربی خطاطی",
     "Abstract": "تجریدی",
     "Airbrushing": "ایئر برشنگ",
     "Artistic": "فنکارانہ",
@@ -48,6 +49,18 @@
     "Watercolour": "کلاسیکی آبی رنگ"
   },
   "brushes": {
+    "Naskh": "قلم نسخ",
+    "Fine Naskh": "باریک نسخ",
+    "Thuluth": "قلم ثلث",
+    "Jali Thuluth": "ثلث جلی",
+    "Ruqah": "قلم رقعہ",
+    "Diwani": "قلم دیوانی",
+    "Jali Diwani": "دیوانی جلی",
+    "Nastaliq": "قلم نستعلیق",
+    "Square Kufi": "کوفی مربع",
+    "Tashkil": "قلم اعراب",
+    "Nuqta": "میزانی نقطہ",
+    "Dry Qalam": "خشک قلم",
     "2B Compressed": "2B کمپریسڈ",
     "4B Compressed": "4B کمپریسڈ",
     "6B Compressed": "6B کمپریسڈ",

@@ -12,6 +12,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  qalam:
+    name: Test Arabic pens and export an optional brush set
+    if: github.repository == '70hassan-hub/procraft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare offscreen rendering
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          rustup override set 1.99.0
+          if ! dpkg-query -W mesa-vulkan-drivers >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+          fi
+          mkdir -p pens
+      - name: Test masks, strokes, pressure, updates, translated names and pack import
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export QALAM_OUTPUT="$PWD/pens/Arabic-Calligraphy.brushset"
+          cargo test --locked -p procraft-core --lib -- stock_library:: i18n::brush_names:: --test-threads=1
+          test -s "$QALAM_OUTPUT"
+          cd pens
+          unzip -t Arabic-Calligraphy.brushset
+          sha256sum *.brushset > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Arabic-Calligraphy-Brushes
+          path: pens/
+          if-no-files-found: error
+          retention-days: 90
+
   apk:
     if: github.repository == '70hassan-hub/procraft'
     runs-on: ubuntu-24.04
@@ -56,7 +93,7 @@ jobs:
         working-directory: android
         run: |
           set -eu
-          ./gradlew --no-daemon :app:assembleFullRelease -Pprocraft.abis=arm64-v8a
+          ./gradlew --no-daemon :app:assembleFullRelease -Pprocraft.abis=arm64-v8a -Pprocraft.version=0.0.9-beta.2 -Pprocraft.versionCode=902
           ./gradlew --no-daemon --console=plain :app:dependencies --configuration fullReleaseRuntimeClasspath -Pprocraft.abis=arm64-v8a > "$RUNNER_TEMP/deps.txt"
           grep -q '^fullReleaseRuntimeClasspath' "$RUNNER_TEMP/deps.txt"
           if grep -E 'com\.google\.(android\.gms|firebase|android\.play):| FAILED' "$RUNNER_TEMP/deps.txt"; then
@@ -98,9 +135,9 @@ jobs:
           sha256sum *.apk > SHA256SUMS
           sha256sum -c SHA256SUMS
           echo "Test signature only. Back up work before changing signing keys." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ProCraft-MatePad-arm64-test
           path: dist/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90

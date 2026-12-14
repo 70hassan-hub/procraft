@@ -1,5 +1,6 @@
 {
   "sets": {
+    "Arabic Calligraphy": "Arap Hat Sanatı",
     "Abstract": "Soyut",
     "Airbrushing": "Airbrush",
     "Artistic": "Artistik",
@@ -48,6 +49,18 @@
     "Watercolour": "Klasik Sulu Boya"
   },
   "brushes": {
+    "Naskh": "Nesih",
+    "Fine Naskh": "İnce Nesih",
+    "Thuluth": "Sülüs",
+    "Jali Thuluth": "Celî Sülüs",
+    "Ruqah": "Rik‘a",
+    "Diwani": "Divanî",
+    "Jali Diwani": "Celî Divanî",
+    "Nastaliq": "Nesta‘lik",
+    "Square Kufi": "Kare Kûfî",
+    "Tashkil": "Hareke",
+    "Nuqta": "Nokta",
+    "Dry Qalam": "Kuru Kamış",
     "2B Compressed": "2B Sıkıştırılmış",
     "4B Compressed": "4B Sıkıştırılmış",
     "6B Compressed": "6B Sıkıştırılmış",

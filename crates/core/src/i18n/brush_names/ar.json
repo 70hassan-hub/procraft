@@ -1,10 +1,11 @@
 {
   "sets": {
+    "Arabic Calligraphy": "أقلام الخط العربي",
     "Abstract": "تجريدي",
     "Airbrushing": "رش هوائي",
     "Artistic": "فني",
     "Basics": "أساسيات",
-    "Calligraphy": "خط عربي",
+    "Calligraphy": "فن الخط",
     "Charcoal": "فحم الرسم",
     "Charcoals": "أعواد الفحم",
     "Comics": "كوميكس",
@@ -48,6 +49,18 @@
     "Watercolour": "ألوان مائية كلاسيكية"
   },
   "brushes": {
+    "Naskh": "قلم النسخ",
+    "Fine Naskh": "النسخ الدقيق",
+    "Thuluth": "قلم الثلث",
+    "Jali Thuluth": "الثلث الجلي",
+    "Ruqah": "قلم الرقعة",
+    "Diwani": "القلم الديواني",
+    "Jali Diwani": "الديواني الجلي",
+    "Nastaliq": "قلم النستعليق",
+    "Square Kufi": "الكوفي المربّع",
+    "Tashkil": "قلم التشكيل",
+    "Nuqta": "نقطة الميزان",
+    "Dry Qalam": "القصبة الجافة",
     "2B Compressed": "فحم مضغوط 2B",
     "4B Compressed": "فحم مضغوط 4B",
     "6B Compressed": "فحم مضغوط 6B",

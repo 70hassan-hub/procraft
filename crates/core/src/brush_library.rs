@@ -95,7 +95,7 @@ const ICON_NUMBERING: u32 = 2;
 
 /// The icons shipped sets start with, by name: the six first sets' own, then later sets' glyphs
 /// from the shared choice; then the stock sets'.
-const SHIPPED_ICONS: [(&str, u32); 45] = [
+const SHIPPED_ICONS: [(&str, u32); 46] = [
     ("Sketching", 42),
     ("Inking", 43),
     ("Painting", 44),
@@ -140,6 +140,7 @@ const SHIPPED_ICONS: [(&str, u32); 45] = [
     ("Materials", 9),
     ("Water", 13),
     ("Earth", 38),
+    (crate::stock_library::qalam::NAME, 27),
     ("Legacy", BRUSH_ICON),
 ];
 
@@ -238,6 +239,12 @@ impl LibrarySet {
                 plugin: None,
             })
             .collect();
+        // Keep stable origin numbers but show the new set beside Pens on
+        // first launch. Saved libraries retain their own order.
+        if let Some(index) = shelf.iter().position(|set| set.name == crate::stock_library::qalam::NAME) {
+            let qalam = shelf.remove(index);
+            shelf.insert(2.min(shelf.len()), qalam);
+        }
         let ours: Vec<(usize, &BrushSet)> = SHELF.iter().filter_map(|&s| sets.get(s).map(|set| (s, set))).collect();
         if !ours.is_empty() {
             shelf.push(LibrarySet {

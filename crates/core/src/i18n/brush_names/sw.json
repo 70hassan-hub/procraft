@@ -1,5 +1,6 @@
 {
   "sets": {
+    "Arabic Calligraphy": "Kaligrafia ya Kiarabu",
     "Abstract": "Abstract",
     "Airbrushing": "Brashi za Hewa",
     "Artistic": "Kisanii",
@@ -48,6 +49,18 @@
     "Watercolour": "Rangi za Maji za Awali"
   },
   "brushes": {
+    "Naskh": "Naskh",
+    "Fine Naskh": "Fine Naskh",
+    "Thuluth": "Thuluth",
+    "Jali Thuluth": "Jali Thuluth",
+    "Ruqah": "Ruqah",
+    "Diwani": "Diwani",
+    "Jali Diwani": "Jali Diwani",
+    "Nastaliq": "Nastaliq",
+    "Square Kufi": "Square Kufi",
+    "Tashkil": "Tashkil",
+    "Nuqta": "Nuqta",
+    "Dry Qalam": "Dry Qalam",
     "2B Compressed": "2B Iliyokandamizwa",
     "4B Compressed": "4B Iliyokandamizwa",
     "6B Compressed": "6B Iliyokandamizwa",

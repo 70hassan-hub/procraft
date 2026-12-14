@@ -1,9 +1,36 @@
 # The stock brush library
 
-ProCraft comes with 394 stock brushes in 37 sets, and with the brushes of its earlier versions in a
+ProCraft comes with 406 stock brushes in 38 sets, and with the brushes of its earlier versions in a
 set of their own, Legacy, after them.
 
-## How the stock brushes are made
+## Arabic Calligraphy · أقلام الخط العربي
+
+Open the Brush Library and select **Arabic Calligraphy** after Pens on a fresh install. An existing library receives the new set at the end. Use Restore default brushes if you removed it. The separate `.brushset` artifact is for earlier ProCraft builds. Skip that import when the set is already present.
+
+The long edge stays fixed on the canvas. Pull across it for the broadest stroke and along it for a hairline. Change Shape Angle in Brush Studio to match your hand. The angles below describe the digital edge clockwise from the horizontal. They are adjustable starting points. A brush shapes the ink while you draw the letters.
+
+| Tool | القلم | Edge | Start | Use |
+| --- | --- | ---: | ---: | --- |
+| Naskh | قلم النسخ | 35° | 24 px | Even text with a small pressure range |
+| Fine Naskh | النسخ الدقيق | 32° | 12 px | Small writing and marginal notes |
+| Thuluth | قلم الثلث | 52° | 36 px | Broad curves and thin returns |
+| Jali Thuluth | الثلث الجلي | 57° | 48 px | Display lettering with a crisp edge |
+| Ruqah | قلم الرقعة | 44° | 24 px | Quick turns with little smoothing |
+| Diwani | القلم الديواني | 38° | 24 px | Pressure-sensitive loops and tapered endings |
+| Jali Diwani | الديواني الجلي | 46° | 36 px | Denser lettering with shorter tails |
+| Nastaliq | قلم النستعليق | 28° | 36 px | Long sweeps and fine connections |
+| Square Kufi | الكوفي المربّع | 0° | 24 px | Even horizontal and vertical bars on a grid |
+| Tashkil | قلم التشكيل | 40° | 8 px | Vowel marks and small accents |
+| Nuqta | نقطة الميزان | 45° | 24 px | Tap once for a diamond or drag for repeated dots |
+| Dry Qalam | القصبة الجافة | 40° | 36 px | Fibre tracks on a textured ground |
+
+The four size notches give nominal full-pressure widths of 12, 24, 36 and 48 canvas pixels. Tashkil uses 4, 8, 12 and 16 pixels. Measure by the **side** of a Nuqta diamond, not its diagonal. Use the same notch on the reed and the measuring dot.
+
+**للكتابة** اختر أقلام الخط العربي من مكتبة الفرش. اسحب القلم بمحاذاة حافة السنّ للحصول على خط رفيع، وباتجاه عمودي عليها للحصول على أعرض أثر. اختر العلامة نفسها على منزلق الحجم للقلم ونقطة الميزان، وقِس بطول ضلع النقطة. قلم التشكيل مضبوط على ثلث العرض عند العلامة المقابلة.
+
+These original procedural tips and settings live in `crates/core/src/stock_library/qalam.rs`. Their stock origins come after the generated sets to preserve saved brushes.
+
+## How the other stock brushes are made
 
 - **Settings.** Each stock brush is ProCraft's own variant of a familiar default brush type. Its
   settings are the brush studio's controls, modelled on that type, and every value is then moved by

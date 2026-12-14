@@ -1,5 +1,6 @@
 {
   "sets": {
+    "Arabic Calligraphy": "아랍 서예",
     "Abstract": "추상",
     "Airbrushing": "에어브러싱",
     "Artistic": "예술적",
@@ -48,6 +49,18 @@
     "Watercolour": "클래식 수채화"
   },
   "brushes": {
+    "Naskh": "Naskh",
+    "Fine Naskh": "Fine Naskh",
+    "Thuluth": "Thuluth",
+    "Jali Thuluth": "Jali Thuluth",
+    "Ruqah": "Ruqah",
+    "Diwani": "Diwani",
+    "Jali Diwani": "Jali Diwani",
+    "Nastaliq": "Nastaliq",
+    "Square Kufi": "Square Kufi",
+    "Tashkil": "Tashkil",
+    "Nuqta": "Nuqta",
+    "Dry Qalam": "Dry Qalam",
     "2B Compressed": "2B 압축 목탄",
     "4B Compressed": "4B 압축 목탄",
     "6B Compressed": "6B 압축 목탄",
