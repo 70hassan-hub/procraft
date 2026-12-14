@@ -59,6 +59,11 @@ impl AppThread {
                     }
                     std::thread::sleep(Duration::from_millis(16));
                 }
+                // (what its longest wait on the canvas was behind, for a test that finds it too long)
+                if let Some((long, place)) = crate::held::take_longest_wait() {
+                    let behind = crate::held::longest_wait_behind();
+                    println!("the app's thread waited {:.0} ms at most for the canvas at {place}: {behind}", ms(long));
+                }
                 (most, at)
             })
         };
@@ -699,7 +704,10 @@ fn frames_beside(gpu: &Gpu, work: impl FnOnce()) -> (Duration, usize) {
 /// was, kept a frame waiting at least [`PAD_FRAME_WAIT_LESS`] times as long (on this PC's GPU 14
 /// ms against 3.8; a tablet's takes ten times as long over the same work): else the test would not
 /// see the fault. Printed: the longest wait each way, at rest beside, and how soon the pad was
-/// drawn again (paced, later: 1.8 s against 0.4 here).
+/// drawn again (paced, later: 1.8 s against 0.4 here). On OpenGL a frame sent beside anything
+/// waits as long as it does here at rest (18 to 40 ms on this PC: one context, shared with the
+/// pad's own frames), unpaced no longer than that, so there is no fault of this kind to see there:
+/// held instead to no more than twice the wait at rest.
 #[test]
 fn a_studio_slider_dragged_with_strokes_on_the_pad_never_keeps_the_window_s_frames_waiting() {
     let Ok(gpu) = Gpu::headless() else { return eprintln!("skipped: no GPU") };
@@ -757,11 +765,16 @@ fn a_studio_slider_dragged_with_strokes_on_the_pad_never_keeps_the_window_s_fram
         ms(now),
         ms(now_done)
     );
-    assert!(
-        now.as_secs_f64() * PAD_FRAME_WAIT_LESS <= was.as_secs_f64(),
-        "paced, a frame waited {now:?}, unpaced (as it was) {was:?}: no shorter"
-    );
-    assert!(now <= PAD_FRAME_WAIT_MOST, "a frame waited {now:?} for the GPU behind the pad");
+    if gpu.is_gl() {
+        let most = PAD_FRAME_WAIT_MOST.max(rest * 2);
+        assert!(now <= most, "a frame waited {now:?} for the GPU behind the pad ({rest:?} at rest)");
+    } else {
+        assert!(
+            now.as_secs_f64() * PAD_FRAME_WAIT_LESS <= was.as_secs_f64(),
+            "paced, a frame waited {now:?}, unpaced (as it was) {was:?}: no shorter"
+        );
+        assert!(now <= PAD_FRAME_WAIT_MOST, "a frame waited {now:?} for the GPU behind the pad");
+    }
     assert!(now_done <= PAD_DONE_MOST, "drawn again {now_done:?} after the last step");
     assert_eq!(gpu.errors(), 0);
     s.studio_end(false);
@@ -1317,18 +1330,23 @@ fn pad_live_probe() {
         };
         assert!(s.select_brush(set, index));
         s.studio_begin();
-        let mut ways = vec![("a share a frame (as it was)", true, None), ("now", false, None)];
+        let mut ways = vec![
+            ("a share a frame (as it was)", true, None, false),
+            ("now", false, None, false),
+            ("unpaced, a share a frame", false, None, true),
+        ];
         if gpu.is_gl() && kind == "wet dual" {
             for (way, gap) in [("no gap", 0), ("2 ms apart", 2), ("8 ms apart", 8), ("17 ms apart", 17)] {
-                ways.push((way, false, Some(Duration::from_millis(gap))));
+                ways.push((way, false, Some(Duration::from_millis(gap)), false));
             }
         }
-        for (way, a_frame, gap) in ways {
+        for (way, a_frame, gap, unpaced) in ways {
             let (pad, running) = pad_with_strokes(&gpu, &s, 1000, 1100);
             {
                 let mut sync = pad.shared.pad_sync.lock().unwrap();
                 sync.a_share_a_frame = a_frame;
                 sync.gap = gap;
+                sync.unpaced = unpaced;
             }
             let live = pad_live(&gpu, &s, &pad, "spacing");
             drop(running);
@@ -1364,8 +1382,12 @@ const PAD_LIVE_AS_IT_WAS: &str = "PROCRAFT_PAD_LIVE_AS_IT_WAS";
 /// within [`PAD_LIVE_DONE_MOST`] of the drag's last step; no frame of the window waits past
 /// [`PAD_FRAME_WAIT_MOST`] for the GPU meanwhile; a stroke begun as it is drawn again inks no more
 /// than [`PAD_INK_FRAMES`] frames later than one at rest and no call of it waits past
-/// [`PAD_WAIT_MOST`]. On OpenGL the pad is still laid a share a frame, so there it is only
-/// printed. Printed: the same laid a share a frame, as it was, beside it.
+/// [`PAD_WAIT_MOST`]. On OpenGL, where the pad was laid a share a frame until its pieces were
+/// waited for by looks that leave the GPU free, the same holds for how the redraw is laid, with
+/// twice the time for a step and to settle (there, the heaviest wet dual brush, a step showed
+/// after 3.9 s and the pad settled 5.0 s after a drag as it was, 1.3 s and 1.6 s now); a frame
+/// sent beside anything waits 18 to 40 ms there, so the waits are only printed. Printed: the
+/// same laid a share a frame, as it was, beside it.
 #[test]
 fn a_studio_slider_dragged_shows_on_the_drawing_pad_as_it_moves() {
     let Ok(gpu) = Gpu::headless() else { return eprintln!("skipped: no GPU") };
@@ -1384,18 +1406,19 @@ fn a_studio_slider_dragged_shows_on_the_drawing_pad_as_it_moves() {
     };
     let (was, now) = (live(true), live(std::env::var_os(PAD_LIVE_AS_IT_WAS).is_some()));
     println!("a share a frame (as it was): {}\n now: {}", was.told(), now.told());
-    if gpu.is_gl() {
-        assert_eq!(gpu.errors(), 0);
-        return s.studio_end(false);
-    }
     assert_eq!(
         now.frames_slept, 0,
         "the pad's redraws slept {} frames between their shares ({} laid a share a frame, as it was)",
         now.frames_slept, was.frames_slept
     );
-    assert!(now.first <= PAD_LIVE_FIRST_MOST, "a step showed after {:?}", now.first);
+    let slower = if gpu.is_gl() { 2 } else { 1 };
+    assert!(now.first <= PAD_LIVE_FIRST_MOST * slower, "a step showed after {:?}", now.first);
+    assert!(now.done <= PAD_LIVE_DONE_MOST * slower, "settled {:?} after the drag", now.done);
+    if gpu.is_gl() {
+        assert_eq!(gpu.errors(), 0);
+        return s.studio_end(false);
+    }
     assert!(now.updates >= 1, "a drag showed nothing while it went on ({} a share a frame, as it was)", was.updates);
-    assert!(now.done <= PAD_LIVE_DONE_MOST, "settled {:?} after the drag", now.done);
     assert!(now.frame <= PAD_FRAME_WAIT_MOST, "a frame waited {:?} for the GPU behind the pad", now.frame);
     assert!(
         now.ink <= now.idle_ink + PAD_FRAME * PAD_INK_FRAMES,
@@ -1404,6 +1427,82 @@ fn a_studio_slider_dragged_shows_on_the_drawing_pad_as_it_moves() {
         now.idle_ink
     );
     assert!(now.tried <= PAD_WAIT_MOST, "a stroke on the pad waited {:?}", now.tried);
+    assert_eq!(gpu.errors(), 0);
+    s.studio_end(false);
+}
+
+/// Set (to anything), the test below leaves the pad's redraws unguarded, as they were: for checking
+/// that it sees the fault, which it must then fail.
+const PAD_REDRAW_UNGUARDED: &str = "PROCRAFT_PAD_REDRAW_UNGUARDED";
+
+/// How soon the drawing pad's redraws are over after one of them panicked (a second or two, the
+/// pad's second picture made anew, beside the other tests on the same GPU).
+const PAD_PANIC_DONE_MOST: Duration = Duration::from_secs(20);
+
+/// #562: a redraw of the drawing pad that panics (OpenGL's one context not had within its limit
+/// does, in the GPU's wrapper) is not its last. Its thread ended there with the pad still said to
+/// be drawn again, so no later change of the brush started another: the pad never showed the brush
+/// again. Here a redraw panics with a stroke of its begun on the pad's second picture, that one in
+/// the place of the pad's own (the worst place for it): the redraw is done once more and the pad
+/// shows the brush as it is, with the strokes it had, none open and no pen taken to be on it; two
+/// panics running leave the pad as it was, no redraw under way, and the next change of the brush
+/// shows on it.
+#[test]
+fn a_redraw_of_the_drawing_pad_that_panics_is_not_its_last() {
+    let Ok(gpu) = Gpu::headless() else { return eprintln!("skipped: no GPU") };
+    let s = CanvasSession::new(256, 256);
+    s.use_gpu(gpu.clone());
+    s.show_in(256, 256);
+    let Some((set, index)) = named(&s, "Shorewalker") else { return eprintln!("skipped: the stock brushes changed") };
+    assert!(s.select_brush(set, index));
+    s.studio_begin();
+    let (pad, running) = pad_with_strokes(&gpu, &s, 600, 660);
+    pad.shared.pad_sync.lock().unwrap().unguarded = std::env::var_os(PAD_REDRAW_UNGUARDED).is_some();
+    let kept = || pad.shared.lock().pad_strokes.as_ref().map_or(0, Vec::len);
+    let inked = || pad_ink(&pad).is_some_and(|ink| ink[..3].iter().all(|n| *n > 0));
+    let strokes = kept();
+    assert!(strokes >= 6 && inked(), "the pad has {strokes} strokes, inked {:?}", pad_ink(&pad));
+    // the pad asked to draw again, its next `panics` redraws panicking: whether its redraws are
+    // over, whether it shows what was asked, and how many of the panics never came
+    let asked = |panics: u32, red: f32| {
+        pad.shared.pad_sync.lock().unwrap().panics = panics;
+        Arc::clone(&pad).sync_pad(Arc::clone(&s), red, 0.0, 0.0);
+        let since = Instant::now();
+        while pad.pad_syncing() && since.elapsed() < PAD_PANIC_DONE_MOST {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let took = since.elapsed();
+        let sync = pad.shared.pad_sync.lock().unwrap();
+        let shows = sync.shown.is_some_and(|(ask, _)| ask == sync.asks);
+        println!(
+            "{panics} panics: redraws over {}, shows what was asked {shows}, after {:.0} ms",
+            !sync.running,
+            ms(took)
+        );
+        (!sync.running, shows, sync.panics)
+    };
+    let whole = |what: &str| {
+        let open = pad.shared.stroke_open.load(Ordering::Acquire);
+        let touching = pad.shared.lock().pad_touching;
+        assert!(!open && !touching, "{what}: a stroke left open {open}, a pen taken to be on the pad {touching}");
+        assert_eq!(kept(), strokes, "{what}: the pad's strokes");
+        pad_await_drawn(&pad, what);
+        assert!(inked(), "{what}: the pad shows {:?}", pad_ink(&pad));
+    };
+    let (over, shows, left) = asked(1, 0.2);
+    assert!(over, "the pad is still said to be drawn again {PAD_PANIC_DONE_MOST:?} after a redraw of it panicked");
+    assert_eq!(left, 0, "the redraw never panicked");
+    assert!(shows, "the redraw that panicked was not done once more");
+    whole("after a redraw that panicked");
+    let (over, shows, left) = asked(2, 0.4);
+    assert!(over && left == 0, "after two panics running: redraws over {over}, {left} panics that never came");
+    assert!(!shows, "a redraw that panicked twice running was done a third time");
+    whole("after a redraw that panicked twice");
+    let (over, shows, _) = asked(0, 0.6);
+    assert!(over && shows, "the next change of the brush: redraws over {over}, shown {shows}");
+    whole("after the next change of the brush");
+    assert!(pad.shared.pad_sync.lock().unwrap().twin.is_some(), "the pad has no second picture again");
+    drop(running);
     assert_eq!(gpu.errors(), 0);
     s.studio_end(false);
 }

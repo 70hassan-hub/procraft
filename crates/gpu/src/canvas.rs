@@ -391,6 +391,9 @@ const IN_PLACE_STAMP_WORK: u64 = 256 << 10;
 const PACED_WORK: u64 = WORK_AT_ONCE / 16;
 /// The longest a paced canvas waits for a piece (a device lost or stopped never finishes it).
 const PACED_WAIT_MOST: std::time::Duration = std::time::Duration::from_secs(5);
+/// How far apart a paced canvas on OpenGL looks whether a piece is done (see
+/// [`Canvas::wait_if_paced`]).
+const PACED_LOOK: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// Undo steps kept, and the most memory they may hold (their pixels and the selections they put
 /// back): no more than half the layers' textures' budget, where there is one (a device of little
@@ -4506,6 +4509,9 @@ pub struct Canvas {
     /// A paced canvas's piece sent and not yet waited for, and when it was sent; and whether each
     /// is waited for at once instead (as before: for tests comparing the two).
     paced_in_flight: Option<(wgpu::SubmissionIndex, std::time::Instant)>,
+    /// A paced piece is waited for holding the GPU even on OpenGL, as it was (see
+    /// [`Canvas::pace_holding_the_gpu`]).
+    paced_holding: bool,
     paced_each: bool,
     /// Compute dispatches recorded for smudges, paint laid in place and stamps laid by their rule.
     dispatched: AtomicU64,
@@ -5140,6 +5146,7 @@ impl Canvas {
             paced: false,
             paced_longest: std::time::Duration::ZERO,
             paced_in_flight: None,
+            paced_holding: false,
             paced_each: false,
             dispatched: AtomicU64::new(0),
             stamp_by_stamp: false,
@@ -7714,6 +7721,13 @@ impl Canvas {
         self.paced_each = on;
     }
 
+    /// A paced canvas's pieces waited for holding the GPU even on OpenGL (`on`), as they were: for
+    /// tests comparing the two (see [`Canvas::wait_if_paced`]).
+    #[doc(hidden)]
+    pub fn pace_holding_the_gpu(&mut self, on: bool) {
+        self.paced_holding = on;
+    }
+
     /// The longest a paced piece of work took on the GPU, from being sent to being done, since
     /// last asked (see [`Canvas::pace`]).
     pub fn take_paced_longest(&mut self) -> std::time::Duration {
@@ -7722,7 +7736,11 @@ impl Canvas {
 
     /// A paced canvas's piece of work sent as `index` at `sent` (see [`Canvas::pace`]): the piece
     /// before it is waited for, this one left to the GPU while the next is made ready (`last`: the
-    /// render's last, waited for at once, and so all before it).
+    /// render's last, waited for at once, and so all before it). On OpenGL it is waited for by looks
+    /// [`PACED_LOOK`] apart, the context free between them (see [`crate::poll_by_looks`]): a wait
+    /// there holds the context, 50 ms at a time, and the window's frame drawn beside it, which takes
+    /// the context a dozen times, stood behind a wet dual brush's pieces for over half a second, the
+    /// canvas it drew held as long.
     fn wait_if_paced(&mut self, gpu: &Gpu, index: wgpu::SubmissionIndex, sent: std::time::Instant, last: bool) {
         if !self.paced {
             return;
@@ -7730,8 +7748,13 @@ impl Canvas {
         let before = self.paced_in_flight.replace((index, sent));
         let waited = if last || self.paced_each { self.paced_in_flight.take() } else { before };
         let Some((index, sent)) = waited else { return };
-        let wait = wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(PACED_WAIT_MOST) };
-        if let Err(e) = crate::poll(&gpu.device, wait) {
+        let polled = if gpu.is_gl() && !self.paced_holding {
+            crate::poll_by_looks(&gpu.device, index, PACED_WAIT_MOST, PACED_LOOK)
+        } else {
+            let wait = wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(PACED_WAIT_MOST) };
+            crate::poll(&gpu.device, wait)
+        };
+        if let Err(e) = polled {
             log::warn!("waiting for a paced piece of work: {e}");
         }
         self.paced_longest = self.paced_longest.max(sent.elapsed());

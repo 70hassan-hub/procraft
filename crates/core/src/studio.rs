@@ -757,69 +757,49 @@ impl CanvasSession {
             sync.twin.take().and_then(KeptTwin::into_twin)
         };
         let pad = std::sync::Arc::clone(&self);
-        std::thread::spawn(move || {
+        let redraws = move || {
+            // a redraw that panics (OpenGL's one context not had within its limit, say) is not the
+            // pad's last: its thread gone with the pad still "being drawn again", no ask started
+            // another, and no change of the brush showed on the pad again (#562)
+            let mut failed = false;
             loop {
-                let (waits, in_place, paced, a_frame, gap) = {
-                    let sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    // (laid unpaced, as it was, a share a frame as then: back to back, the GPU's queue
-                    // would only grow)
-                    (sync.waits, sync.in_place, !sync.unpaced, sync.a_share_a_frame || sync.unpaced, sync.gap)
-                };
-                // drawn again in place last, the frames lay what they still lay of that first, the
-                // pad let go meanwhile: with the frames held they couldn't, and the pad's clearing
-                // waited a quarter of a second for them, then laid all of it at once under the
-                // pad's lock (seconds of a weak GPU's, a touch on the pad waiting behind them)
-                if waits {
-                    pad.shared.await_frames_laid_while_drawn();
-                }
-                let (studio, colour, ask) = {
-                    let mut sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let ask = sync.asks;
-                    match sync.next.take() {
-                        Some((studio, colour)) => (studio, colour, ask),
-                        None => {
-                            sync.running = false;
-                            sync.twin = twin.take().map(KeptTwin::new);
-                            break;
-                        }
-                    }
-                };
-                let Some(brush) = pad_brush(&studio) else { continue };
-                // its pictures drawn before the pad is held, as a stroke's are
-                let size = pad_slider_size(&brush);
-                crate::big_pictures::read_ahead(&crate::big_pictures::reached_at(&brush, size));
-                crate::brushes::draw_these(&crate::brushes::pictures_to_draw(&brush));
-                let redrawn = if in_place {
-                    Redrawn::InPlace
+                let mut ask = None;
+                let unguarded = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unguarded;
+                let run = if unguarded {
+                    Ok(pad.redraw_next(&mut twin, &mut ask))
                 } else {
-                    let apart = match gap {
-                        _ if a_frame => Apart::AFrame,
-                        Some(gap) => Apart::By(gap),
-                        None => Apart::AsItsGpuNeeds,
-                    };
-                    pad.draw_again_beside(&mut twin, &brush, colour, paced, apart)
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pad.redraw_next(&mut twin, &mut ask)))
                 };
-                let told = match redrawn {
-                    Redrawn::Shown(told) => told,
-                    Redrawn::GivenUp | Redrawn::Changed => false,
-                    Redrawn::InPlace => pad.draw_again_in_place(brush, colour),
+                let panic = match run {
+                    Ok(true) => {
+                        failed = false;
+                        continue;
+                    }
+                    Ok(false) => break,
+                    Err(panic) => panic,
                 };
-                {
-                    let mut sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    sync.waits = redrawn == Redrawn::InPlace;
-                    if matches!(redrawn, Redrawn::Shown(_) | Redrawn::InPlace) {
-                        sync.shown = Some((ask, std::time::Instant::now()));
-                    }
-                    // the pad changed under the redraw: the same again, unless a newer ask waits
-                    if redrawn == Redrawn::Changed && sync.next.is_none() {
-                        sync.next = Some((studio, colour));
-                    }
+                log::error!("the drawing pad's redraw stopped: {}", procraft_gpu::panic_message(panic.as_ref()));
+                // its second picture is as the panic left it: let go (that too asks the GPU), and
+                // made anew by the next redraw
+                let left = twin.take();
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(left)));
+                let mut sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                // the same once more, unless a newer ask waits; one that panics twice running is
+                // left for the next change of the brush
+                if !failed && sync.next.is_none() {
+                    sync.next = ask;
                 }
-                if told {
-                    pad.tell_plugins(crate::plugin_run::Hook::StrokeKept);
+                failed = true;
+                if sync.next.is_none() {
+                    sync.running = false;
+                    break;
                 }
             }
-        });
+        };
+        // (no thread to be had: left for the next change of the brush)
+        if std::thread::Builder::new().name("procraft-pad".to_owned()).spawn(redraws).is_err() {
+            self.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner).running = false;
+        }
     }
 
     /// Whether a newer ask to draw the pad again waits, and has for [`PAD_REST`].
@@ -941,6 +921,77 @@ impl CanvasSession {
 }
 
 impl CanvasSession {
+    /// The newest ask to draw the pad again done (see [`CanvasSession::sync_pad`]), `ask` set to it
+    /// once taken; false with none waiting: the redraws are over, and `twin` kept for the next.
+    fn redraw_next(
+        &self,
+        twin: &mut Option<PadTwin>,
+        ask: &mut Option<(std::sync::Arc<CanvasSession>, [f32; 3])>,
+    ) -> bool {
+        let pad = self;
+        let (waits, in_place, paced, a_frame, gap) = {
+            let sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            // (laid unpaced, as it was, a share a frame as then: back to back, the GPU's queue
+            // would only grow)
+            (sync.waits, sync.in_place, !sync.unpaced, sync.a_share_a_frame || sync.unpaced, sync.gap)
+        };
+        // drawn again in place last, the frames lay what they still lay of that first, the
+        // pad let go meanwhile: with the frames held they couldn't, and the pad's clearing
+        // waited a quarter of a second for them, then laid all of it at once under the
+        // pad's lock (seconds of a weak GPU's, a touch on the pad waiting behind them)
+        if waits {
+            pad.shared.await_frames_laid_while_drawn();
+        }
+        let (studio, colour, asked) = {
+            let mut sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let asked = sync.asks;
+            match sync.next.take() {
+                Some((studio, colour)) => (studio, colour, asked),
+                None => {
+                    sync.running = false;
+                    sync.twin = twin.take().map(KeptTwin::new);
+                    return false;
+                }
+            }
+        };
+        *ask = Some((std::sync::Arc::clone(&studio), colour));
+        let Some(brush) = pad_brush(&studio) else { return true };
+        // its pictures drawn before the pad is held, as a stroke's are
+        let size = pad_slider_size(&brush);
+        crate::big_pictures::read_ahead(&crate::big_pictures::reached_at(&brush, size));
+        crate::brushes::draw_these(&crate::brushes::pictures_to_draw(&brush));
+        let redrawn = if in_place {
+            Redrawn::InPlace
+        } else {
+            let apart = match gap {
+                _ if a_frame => Apart::AFrame,
+                Some(gap) => Apart::By(gap),
+                None => Apart::AsItsGpuNeeds,
+            };
+            pad.draw_again_beside(twin, &brush, colour, paced, apart)
+        };
+        let told = match redrawn {
+            Redrawn::Shown(told) => told,
+            Redrawn::GivenUp | Redrawn::Changed => false,
+            Redrawn::InPlace => pad.draw_again_in_place(brush, colour),
+        };
+        {
+            let mut sync = pad.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            sync.waits = redrawn == Redrawn::InPlace;
+            if matches!(redrawn, Redrawn::Shown(_) | Redrawn::InPlace) {
+                sync.shown = Some((asked, std::time::Instant::now()));
+            }
+            // the pad changed under the redraw: the same again, unless a newer ask waits
+            if redrawn == Redrawn::Changed && sync.next.is_none() {
+                sync.next = Some((studio, colour));
+            }
+        }
+        if told {
+            pad.tell_plugins(crate::plugin_run::Hook::StrokeKept);
+        }
+        true
+    }
+
     /// The pad's strokes drawn again with `brush` in `colour` on its second picture (`twin`, made
     /// if it has none that fits), which the pad shows in place of its own once they are all laid
     /// (see [`CanvasSession::sync_pad`]). The pad is held only to queue one stroke at a time,
@@ -958,9 +1009,10 @@ impl CanvasSession {
     /// frame between them laid nothing, and the GPU stood idle most of the redraw. The rate the
     /// canvas took from them counted that wait too, so they were cut smaller still: the pad took
     /// seconds to show a step of a slider, and a drag showed on it only when it was over (#562).
-    /// On OpenGL it is laid as it was, a share a frame: there a wait for the GPU keeps every other
-    /// thread from it, and laid any sooner the pad's second picture kept the window's frames and
-    /// the app's reads of the pad waiting (`apart`: otherwise for tests, see [`Apart`]).
+    /// On OpenGL too, where they were still laid a share a frame: there a wait for the GPU kept every
+    /// other thread from it, so the canvas now waits for its pieces by looks that leave it free
+    /// (see [`procraft_gpu::poll_by_looks`]), and the frame between two shares only stood in for
+    /// that (`apart`: otherwise for tests, see [`Apart`]).
     fn draw_again_beside(
         &self,
         twin: &mut Option<PadTwin>,
@@ -970,18 +1022,43 @@ impl CanvasSession {
         apart: Apart,
     ) -> Redrawn {
         // the pad paints with the brush from here on, and its second picture starts empty
+        // (a second picture made anew is a whole canvas, a third of a second of OpenGL's on a PC:
+        // made with the pad let go, its frames and the app's reads of it not waiting behind that)
+        // (the pad held once where its second picture fits: each hold waits for the pen and the frames)
+        let mut guard = self.held_once_lifted();
+        let Some((gpu, unfit)) = guard.twin_ready(twin) else { return Redrawn::InPlace };
+        if let Some((doc, epoch)) = unfit {
+            drop(guard);
+            // (the old one let go before the new one is made)
+            *twin = None;
+            *twin = PadTwin::made(&gpu, doc, epoch);
+            if twin.is_none() {
+                return Redrawn::InPlace;
+            }
+            guard = self.held_once_lifted();
+            let Some((_, unfit)) = guard.twin_ready(twin) else { return Redrawn::InPlace };
+            if let Some((doc, epoch)) = unfit {
+                match twin.as_mut() {
+                    // (one just made for the pad as it is that is not its canvas's size: used all
+                    // the same, as it was)
+                    Some(twin) if twin.epoch == epoch => twin.doc = doc,
+                    // the pad changed as its second picture was made: drawn again from the start
+                    _ => return Redrawn::Changed,
+                }
+            }
+        }
         let (epoch, gpu, every) = {
-            let mut guard = self.held_once_lifted();
             let st = &mut *guard;
-            let Some(gpu) = st.twin_ready(twin) else { return Redrawn::InPlace };
-            let apart = if apart == Apart::AsItsGpuNeeds && gpu.is_gl() { Apart::AFrame } else { apart };
+            // (a share a frame as it was: its waits held the GPU, on OpenGL too)
+            let holding = apart == Apart::AFrame;
             if let Some(twin) = twin.as_mut() {
                 twin.canvas.pace(paced);
+                twin.canvas.pace_holding_the_gpu(holding);
             }
             st.finish_stroke();
             st.paint_with(brush.clone(), colour);
             if let Some(twin) = twin.as_mut() {
-                st.on_twin(twin, |st| {
+                st.on_twin(&self.shared, twin, |st| {
                     let current = st.doc.current();
                     if let Some(canvas) = st.canvas.as_mut() {
                         canvas.clear_layer(current);
@@ -995,6 +1072,7 @@ impl CanvasSession {
             };
             (st.pad_epoch, gpu, every)
         };
+        drop(guard);
         let Some(twin) = twin.as_mut() else { return Redrawn::InPlace };
         let (mut fed, mut told) = (0, false);
         loop {
@@ -1026,11 +1104,24 @@ impl CanvasSession {
             }
             fed += 1;
             if !input.is_empty() {
-                told |= st.on_twin(twin, |st| {
+                told |= st.on_twin(&self.shared, twin, |st| {
                     self.stroke_begin_held(st, pointer, input);
+                    self.panic_if_asked();
                     self.stroke_end_held(st, Vec::new())
                 });
             }
+        }
+    }
+
+    /// Panics where a test asked for it ([`PadSync::panics`]): a stroke of the redraw begun on the
+    /// pad's second picture, that one in the place of the pad's own.
+    #[allow(clippy::panic)] // (only ever asked by a test)
+    fn panic_if_asked(&self) {
+        let mut sync = self.shared.pad_sync.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sync.panics > 0 {
+            sync.panics -= 1;
+            drop(sync);
+            panic!("a redraw of the pad panicking, as a test asked");
         }
     }
 
@@ -1178,6 +1269,7 @@ impl CanvasSession {
 
     /// The pad held, once no pen or finger is on it (see `State::pad_touching`): it is let go
     /// between looks; held whatever after [`TOUCH_WAIT_MOST`] (a lift never told).
+    #[track_caller]
     fn held_once_lifted(&self) -> parking_lot::MutexGuard<'_, State> {
         let until = std::time::Instant::now() + TOUCH_WAIT_MOST;
         loop {
@@ -1212,7 +1304,7 @@ const PAD_UNSEEN_SIDE: u32 = 16;
 /// [`CanvasSession::draw_again_beside`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Apart {
-    /// One after another; on OpenGL a share a frame, as it was.
+    /// One after another.
     AsItsGpuNeeds,
     /// A share a frame, as it was: for tests comparing the two.
     AFrame,
@@ -1250,6 +1342,23 @@ pub(crate) struct PadTwin {
 }
 
 impl PadTwin {
+    /// A second picture for a pad whose document is `doc`, at its [`State::pad_epoch`] `epoch`; none
+    /// where its canvas can't be made.
+    fn made(gpu: &procraft_gpu::Gpu, doc: procraft_engine::document::Document, epoch: u64) -> Option<PadTwin> {
+        let (canvas, _, _) = crate::canvas_of_opened(gpu, &doc, &[], |_| None, |_, _| {}).ok()?;
+        let unseen = gpu.texture(&wgpu::TextureDescriptor {
+            label: Some("pad unseen"),
+            size: wgpu::Extent3d { width: PAD_UNSEEN_SIDE, height: PAD_UNSEEN_SIDE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        Some(PadTwin { doc, canvas, unseen, epoch })
+    }
+
     /// Lays a share of what is queued on it, as a frame of the pad's lays one of the pad's own (a
     /// render that draws the canvas does; one that draws nothing lays all there is at once, and
     /// seconds of a weak GPU's work with it, the pad's frames waiting behind that); whether more
@@ -1304,10 +1413,17 @@ impl KeptTwin {
 }
 
 impl State {
-    /// The pad's second picture in `twin`, made if it has none for the pad as it is, with the
-    /// pad's document as it is now; and the GPU it is on. None for a canvas that isn't the pad, a
-    /// pad without a canvas yet, and the pad as a sphere (whose frames lay all there is at once).
-    fn twin_ready(&mut self, twin: &mut Option<PadTwin>) -> Option<procraft_gpu::Gpu> {
+    /// The GPU the pad's second picture is on, `twin` given the pad's document as it is now where
+    /// it is one for the pad as it is; where it isn't, with what one is made from (the pad's
+    /// document and [`State::pad_epoch`], see [`PadTwin::made`]: a whole canvas, which the pad is
+    /// not held for, see [`CanvasSession::draw_again_beside`]). None for a canvas that isn't the
+    /// pad, a pad without a canvas yet, and the pad as a sphere (whose frames lay all there is at
+    /// once).
+    #[allow(clippy::type_complexity)]
+    fn twin_ready(
+        &mut self,
+        twin: &mut Option<PadTwin>,
+    ) -> Option<(procraft_gpu::Gpu, Option<(procraft_engine::document::Document, u64)>)> {
         let gpu = self.gpu.clone()?;
         let size = self.canvas.as_ref()?.size();
         if self.pad_strokes.is_none() || self.sphere.is_some() || self.lost_device() {
@@ -1315,25 +1431,12 @@ impl State {
         }
         let doc = self.doc.clone();
         match twin.as_mut().filter(|twin| twin.epoch == self.pad_epoch && twin.canvas.size() == size) {
-            Some(twin) => twin.doc = doc,
-            None => {
-                // (the old one let go before the new one is made)
-                *twin = None;
-                let (canvas, _, _) = crate::canvas_of_opened(&gpu, &doc, &[], |_| None, |_, _| {}).ok()?;
-                let unseen = gpu.texture(&wgpu::TextureDescriptor {
-                    label: Some("pad unseen"),
-                    size: wgpu::Extent3d { width: PAD_UNSEEN_SIDE, height: PAD_UNSEEN_SIDE, depth_or_array_layers: 1 },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                });
-                *twin = Some(PadTwin { doc, canvas, unseen, epoch: self.pad_epoch });
+            Some(twin) => {
+                twin.doc = doc;
+                Some((gpu, None))
             }
+            None => Some((gpu, Some((doc, self.pad_epoch)))),
         }
-        Some(gpu)
     }
 
     /// The pad's canvas and its second picture's change places.
@@ -1346,17 +1449,37 @@ impl State {
     /// `work` done with the pad's second picture in the place of its canvas (a stroke queued on
     /// it as one is on the pad's own), nothing open on either before or after, and the pad's kept
     /// strokes left as they are.
-    fn on_twin<R>(&mut self, twin: &mut PadTwin, work: impl FnOnce(&mut State) -> R) -> R {
+    ///
+    /// So too where `work` panics (the GPU's wrapper may): left there, the pad showed its second
+    /// picture half drawn and had forgotten its strokes, and a stroke begun in `work` and never
+    /// ended kept every redraw after it waiting for a pen to lift (`shared`: the pad's, which
+    /// says a stroke is open).
+    fn on_twin<R>(&mut self, shared: &crate::Shared, twin: &mut PadTwin, work: impl FnOnce(&mut State) -> R) -> R {
         self.finish_stroke();
         self.settle();
         self.swap_twin(twin);
         let kept = self.pad_strokes.replace(Vec::new());
-        let done = work(self);
-        self.finish_stroke();
-        self.settle();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let done = work(self);
+            self.finish_stroke();
+            self.settle();
+            done
+        }));
+        if done.is_err() {
+            // (what it left open ends on the second picture, not on the pad's own)
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.finish_stroke();
+                self.settle();
+            }));
+            self.pad_touching = false;
+            shared.stroke_open.store(false, std::sync::atomic::Ordering::Release);
+        }
         self.pad_strokes = kept;
         self.swap_twin(twin);
-        done
+        match done {
+            Ok(done) => done,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
     }
 }
 
@@ -1783,6 +1906,11 @@ pub(crate) struct PadSync {
     /// How many of those sleeps were a frame's (or a gap set for tests) between two shares, not a
     /// look at a GPU still busy: for tests holding that a redraw lays its shares back to back.
     pub(crate) frames_slept: u64,
+    /// The next this many redraws panic, a stroke of theirs begun on the pad's second picture
+    /// (see [`CanvasSession::panic_if_asked`]): for tests.
+    pub(crate) panics: u32,
+    /// A panic in a redraw ends its thread, as it did: for tests holding that it no longer does.
+    pub(crate) unguarded: bool,
 }
 
 #[cfg(test)]

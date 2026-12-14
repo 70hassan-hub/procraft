@@ -75,16 +75,30 @@ std::thread_local! {
     static LONGEST: std::cell::Cell<Option<(Duration, &'static Location<'static>)>> = const { std::cell::Cell::new(None) };
 }
 
-/// This thread waited `long` for the canvas at `at` (kept for the tests' look at what the app's
-/// thread waits on: see [`take_longest_wait`]).
+#[cfg(test)]
+std::thread_local! {
+    /// What held the canvas as this thread's longest wait on it ended (see [`longest_wait_behind`]).
+    static BEHIND: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// This thread waited `long` for the canvas at `at`, `holder` still naming who had it before
+/// (kept for the tests' look at what the app's thread waits on: see [`take_longest_wait`]).
 #[cfg_attr(not(test), allow(unused_variables))]
-pub(crate) fn waited(at: &'static Location<'static>, long: Duration) {
+pub(crate) fn waited(at: &'static Location<'static>, long: Duration, holder: &Holder) {
     #[cfg(test)]
     LONGEST.with(|most| {
         if most.get().is_none_or(|(was, _)| long > was) {
             most.set(Some((long, at)));
+            BEHIND.with(|behind| *behind.borrow_mut() = holder.said());
         }
     });
+}
+
+/// Who held the canvas as this thread's longest wait on it ended (where it was taken, on which
+/// thread and how long before): a test that finds the wait too long says what it was behind.
+#[cfg(test)]
+pub(crate) fn longest_wait_behind() -> String {
+    BEHIND.with(|behind| behind.borrow().clone())
 }
 
 /// This thread's longest wait on the canvas since this was last asked, and where it waited.

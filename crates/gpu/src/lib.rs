@@ -148,6 +148,33 @@ pub fn poll(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStat
     polled
 }
 
+/// Waits for the submission `index` as [`poll`] does, `most` at most, by looks `look` apart that
+/// each end at once: the device is held for none of the wait. For OpenGL, where a wait holds the
+/// one context for as long as it lasts (see [`WAIT_SLICE`]) and a thread drawing beside it takes
+/// the context many times a frame, a slice's wait each time: a canvas laid in short pieces on a
+/// thread of its own, each waited for, kept the window's frames and whoever waited on them from
+/// the GPU hundreds of milliseconds at a time (see `Canvas::pace`).
+pub fn poll_by_looks(
+    device: &wgpu::Device,
+    index: wgpu::SubmissionIndex,
+    most: std::time::Duration,
+    look: std::time::Duration,
+) -> Result<wgpu::PollStatus, GpuError> {
+    let began = std::time::Instant::now();
+    let how = |timeout| wgpu::PollType::Wait { submission_index: Some(index.clone()), timeout: Some(timeout) };
+    slow_model::wait(device, &how(most));
+    let mut kept = KeptOut::none();
+    let polled = loop {
+        let now = caught(|| device.poll(how(std::time::Duration::ZERO)));
+        if began.elapsed() >= most || !kept.still_waiting(&now) {
+            break told(now);
+        }
+        std::thread::sleep(look);
+    };
+    WAITED_HERE.with(|waited| waited.set(waited.get().saturating_add(began.elapsed())));
+    polled
+}
+
 /// [`poll`], its wait not counted.
 fn poll_as(device: &wgpu::Device, how: wgpu::PollType) -> Result<wgpu::PollStatus, GpuError> {
     let submission_index = match how {
@@ -173,9 +200,10 @@ fn waited_in_slices(
     mut slice: impl FnMut() -> std::thread::Result<Result<wgpu::PollStatus, wgpu::PollError>>,
 ) -> Result<wgpu::PollStatus, GpuError> {
     let started = std::time::Instant::now();
+    let mut kept = KeptOut::none();
     loop {
         let polled_now = slice();
-        if !matches!(polled_now, Ok(Err(wgpu::PollError::Timeout))) {
+        if !kept.still_waiting(&polled_now) {
             return told(polled_now);
         }
         if started.elapsed() >= most {
@@ -200,14 +228,58 @@ fn polled_within(
     mut slice: impl FnMut(std::time::Duration) -> std::thread::Result<Result<wgpu::PollStatus, wgpu::PollError>>,
 ) -> Result<wgpu::PollStatus, GpuError> {
     let until = std::time::Instant::now() + limit;
+    let mut kept = KeptOut::none();
     loop {
         let left = until.saturating_duration_since(std::time::Instant::now());
         let polled_now = slice(left.min(WAIT_SLICE));
-        if left <= WAIT_SLICE || !matches!(polled_now, Ok(Err(wgpu::PollError::Timeout))) {
+        if left <= WAIT_SLICE || !kept.still_waiting(&polled_now) {
             return told(polled_now);
         }
         // the device let go a moment, for a thread waiting on it to take it
         std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// A poll's panic as wgpu's OpenGL gives it to a thread kept from the one context for as long as
+/// it waits for it (a second on Windows, six on Android), by its words: the device is not lost,
+/// another thread's call into the driver held the context that long (see [`kept_out`]).
+const KEPT_OUT: &str = "Could not lock adapter context";
+
+/// Whether a poll ended because this thread was kept from OpenGL's one context, not because the
+/// device is lost (wgpu panics there too). It was taken for a lost device: a wait in slices, or by
+/// looks, beside a call that stalled in the driver ended at once saying so, with the device well.
+fn kept_out(polled: &std::thread::Result<Result<wgpu::PollStatus, wgpu::PollError>>) -> bool {
+    polled.as_ref().is_err_and(|panic| panic_message(panic.as_ref()).contains(KEPT_OUT))
+}
+
+/// How long a wait goes on with every poll of it kept from OpenGL's context (see [`kept_out`]),
+/// counted from when it last had the context: a call stalled in the driver is over by then, and
+/// a context that is never let go (a deadlock) is not waited on to the wait's own limit, a minute
+/// where it has none, with whoever waits on that thread stood still. Each such poll has waited
+/// wgpu's whole limit already (a second on Windows, six on Android), so on Android the first ends
+/// the wait, no later than it ended when it was taken for a lost device.
+const KEPT_OUT_MOST: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// How long one wait's polls have been kept from OpenGL's context, one after another.
+struct KeptOut {
+    /// When the wait began, or a poll of it last had the context.
+    free: std::time::Instant,
+}
+
+impl KeptOut {
+    fn none() -> KeptOut {
+        KeptOut { free: std::time::Instant::now() }
+    }
+
+    /// Whether a slice of a wait, or a look, left it still to wait: out of time, or kept from the
+    /// context (see [`kept_out`]), which is only more waiting until that has gone on for
+    /// [`KEPT_OUT_MOST`]; the wait then ends as failed ([`told`]), not as a lost device.
+    fn still_waiting(&mut self, polled: &std::thread::Result<Result<wgpu::PollStatus, wgpu::PollError>>) -> bool {
+        if kept_out(polled) {
+            return self.free.elapsed() < KEPT_OUT_MOST;
+        }
+        self.free = std::time::Instant::now();
+        matches!(polled, Ok(Err(wgpu::PollError::Timeout)))
     }
 }
 
@@ -231,10 +303,13 @@ fn polled(poll: impl FnOnce() -> Result<wgpu::PollStatus, wgpu::PollError>) -> R
 
 /// What a poll came to, as [`poll`] gives it, the first failure logged.
 fn told(polled: std::thread::Result<Result<wgpu::PollStatus, wgpu::PollError>>) -> Result<wgpu::PollStatus, GpuError> {
+    let kept = kept_out(&polled);
     let (error, why) = match polled {
         Ok(Ok(status)) => return Ok(status),
         Ok(Err(wgpu::PollError::Timeout)) => return Err(GpuError::Failed("the GPU took too long".to_owned())),
         Ok(Err(e)) => (GpuError::Failed(format!("waiting on the GPU: {e}")), e.to_string()),
+        // (kept from OpenGL's context to the end of the wait: no more lost than one out of time)
+        Err(_) if kept => return Err(GpuError::Failed("kept from the GPU's context".to_owned())),
         Err(panic) => (GpuError::Lost, panic_message(panic.as_ref()).to_owned()),
     };
     if !WAIT_FAILED_TOLD.swap(true, Ordering::Relaxed) {
@@ -1835,6 +1910,123 @@ mod tests {
         // nothing left: the wait didn't end with a slice
         let left = gpu.device.poll(wgpu::PollType::Poll).unwrap();
         assert!(left.is_queue_empty(), "{left:?} after the wait");
+        assert_eq!(gpu.errors(), 0);
+    }
+
+    /// #562: a wait by looks (see [`poll_by_looks`]) beside the GPU's other threads, all through the
+    /// same heavy work: one waits for it in slices (on OpenGL each holds the one context), one makes
+    /// buffers as a frame does, one waits by looks as a paced canvas does. On OpenGL wgpu panics in a
+    /// thread kept from the context a second, and such a panic ended a drawing pad's thread: here no
+    /// call panics, none is kept from the GPU past [`KEPT_MOST`], and the looks end with the work
+    /// done. Then a look that does panic so (as wgpu words it) is taken as more waiting, never as a
+    /// lost device. With `PROCRAFT_WAIT_HOLDING=1` the first thread waits in one call of wgpu's own,
+    /// as waits were before their slices, for a GPU whose OpenGL takes over a second for the work
+    /// (`LOOKS_COPIES`, 600, says how much): a call meanwhile panics there. Not on this PC's, which
+    /// is through any number of copies in a tenth of a second: the switch shows nothing on it.
+    #[test]
+    fn looks_for_work_never_keep_a_thread_from_the_gpu_nor_take_one_kept_from_it_for_a_lost_device() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+        const KEPT_MOST: Duration = Duration::from_millis(500);
+        let Ok(gpu) = Gpu::headless() else { return };
+        let holding = std::env::var("PROCRAFT_WAIT_HOLDING").is_ok_and(|v| v == "1");
+        let copies: usize = std::env::var("LOOKS_COPIES").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
+        let size = wgpu::Extent3d { width: 4096, height: 4096, depth_or_array_layers: 1 };
+        let texture = |label| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let (a, b) = (texture("a"), texture("b"));
+        let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        for _ in 0..copies {
+            encoder.copy_texture_to_texture(a.as_image_copy(), b.as_image_copy(), size);
+            encoder.copy_texture_to_texture(b.as_image_copy(), a.as_image_copy(), size);
+        }
+        let index = gpu.queue.submit([encoder.finish()]);
+        let done = AtomicBool::new(false);
+        let (looked, waited, longest, panicked) = std::thread::scope(|scope| {
+            let looks = scope.spawn(|| {
+                let began = Instant::now();
+                let looked = poll_by_looks(&gpu.device, index.clone(), WAIT_MOST, Duration::from_millis(1));
+                (looked.map(|_| ()), began.elapsed())
+            });
+            let waits = scope.spawn(|| {
+                let began = Instant::now();
+                let whole = wgpu::PollType::Wait { submission_index: Some(index.clone()), timeout: None };
+                let waited = if holding { polled(|| gpu.device.poll(whole)).map(|_| ()) } else { gpu.wait() };
+                done.store(true, Ordering::Release);
+                (waited, began.elapsed())
+            });
+            let (mut longest, mut panicked) = (Duration::ZERO, 0u32);
+            while !done.load(Ordering::Acquire) {
+                let began = Instant::now();
+                let made = caught(|| {
+                    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("meanwhile"),
+                        size: 256,
+                        usage: wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    })
+                });
+                longest = longest.max(began.elapsed());
+                panicked += u32::from(made.is_err());
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            (looks.join().unwrap(), waits.join().unwrap(), longest, panicked)
+        });
+        println!(
+            "{}{}: the work waited for {} ms, by looks {} ms ({:?}); a call meanwhile took {} ms at most, {panicked} \
+             panicked",
+            gpu.adapter.get_info().name,
+            if holding { ", the wait holding the GPU" } else { "" },
+            waited.1.as_millis(),
+            looked.1.as_millis(),
+            looked.0,
+            longest.as_millis()
+        );
+        assert_eq!(panicked, 0, "a call into the GPU was kept from it until wgpu panicked");
+        assert!(longest <= KEPT_MOST, "a call into the GPU was kept from it {longest:?}");
+        assert!(waited.0.is_ok() && looked.0.is_ok(), "{:?}, by looks {:?}", waited.0, looked.0);
+        // a look kept from OpenGL's context, as wgpu panics there: more waiting, and the wait out
+        // of time at its end, the device not lost (any other panic of a poll still says lost)
+        let kept = || -> std::thread::Result<Result<wgpu::PollStatus, wgpu::PollError>> {
+            Err(Box::new(format!("{KEPT_OUT}. This is most-likely a deadlock.")))
+        };
+        assert!(kept_out(&kept()) && KeptOut::none().still_waiting(&kept()));
+        assert!(matches!(told(kept()), Err(GpuError::Failed(_))));
+        let mut slices = 0;
+        let waited = polled_within(WAIT_MOST, |_| {
+            slices += 1;
+            if slices < 3 { kept() } else { Ok(Ok(wgpu::PollStatus::QueueEmpty)) }
+        });
+        assert!(slices == 3 && waited.is_ok(), "{slices} slices: {waited:?}");
+        let other = Err(Box::new("the device is gone") as Box<dyn std::any::Any + Send>);
+        assert!(!KeptOut::none().still_waiting(&other) && matches!(told(other), Err(GpuError::Lost)));
+        // kept from it at every poll (a context never let go): the wait ends as failed once that
+        // has gone on for KEPT_OUT_MOST, not at its own limit of a minute; a poll that had the
+        // context between two starts the count again
+        let (began, mut polls) = (Instant::now(), 0u32);
+        let waited = waited_in_slices(WAIT_MOST, || {
+            std::thread::sleep(Duration::from_millis(100));
+            polls += 1;
+            if polls == 20 { Ok(Err(wgpu::PollError::Timeout)) } else { kept() }
+        });
+        let took = began.elapsed();
+        println!(
+            "kept from the context at every poll but the 20th: given up after {} ms, {polls} polls",
+            took.as_millis()
+        );
+        assert!(matches!(waited, Err(GpuError::Failed(_))), "{waited:?}");
+        let (least, most) = (Duration::from_secs(2) + KEPT_OUT_MOST, Duration::from_secs(6) + KEPT_OUT_MOST);
+        assert!(took >= least && took <= most, "a wait kept from the context was given up after {took:?}");
         assert_eq!(gpu.errors(), 0);
     }
 

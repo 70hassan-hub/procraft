@@ -2381,7 +2381,7 @@ impl Shared {
             None => {
                 let began = std::time::Instant::now();
                 let guard = self.wait_for(at);
-                held::waited(at, began.elapsed());
+                held::waited(at, began.elapsed(), &self.holder);
                 guard
             }
         };
