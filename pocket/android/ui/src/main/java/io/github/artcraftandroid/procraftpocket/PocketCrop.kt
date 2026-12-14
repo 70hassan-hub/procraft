@@ -191,6 +191,13 @@ private fun CropSwitchRow(k: CardColors, label: String, on: Boolean, height: Dp,
     }
 }
 
+/**
+ * What a number field keeps of [typed]: digits and the decimal point, a comma (the decimal key of
+ * many languages' keyboards) taken as the point; seven characters at most.
+ */
+internal fun numberTyped(typed: String): String =
+    typed.map { if (it == ',') '.' else it }.filter { it.isDigit() || it == '.' }.joinToString("").take(7)
+
 /** A number typed into a capsule, its unit after it; taken as it is typed. */
 @Composable
 private fun NumberField(k: CardColors, value: String, unit: String?, modifier: Modifier, onChange: (String) -> Unit) {
@@ -199,7 +206,7 @@ private fun NumberField(k: CardColors, value: String, unit: String?, modifier: M
         BasicTextField(
             text,
             { t ->
-                text = t.filter { it.isDigit() || it == '.' }.take(7)
+                text = numberTyped(t)
                 onChange(text)
             },
             Modifier.weight(1f),

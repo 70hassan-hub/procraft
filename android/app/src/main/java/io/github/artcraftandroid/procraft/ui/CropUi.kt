@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import kotlin.math.abs
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -216,7 +217,7 @@ private fun CropSettings(vm: CanvasViewModel, modifier: Modifier) {
             Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(GroupFill)) {
                 Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("DPI"), color = SettingsInk, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    NumberField("%.1f".format(vm.cropDpi), null, Modifier.width(80.dp).height(36.dp)) { it.toFloatOrNull()?.let(vm::changeCropDpi) }
+                    NumberField(cropDpiText(vm.cropDpi), null, Modifier.width(80.dp).height(36.dp)) { it.toFloatOrNull()?.let(vm::changeCropDpi) }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(RowLine))
                 SwitchRow(tr("Resample canvas"), vm.cropResample, vm::changeCropResample)
@@ -238,6 +239,19 @@ private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/**
+ * The DPI as its field shows it: with a point in every language, as the field reads it back (in
+ * Russian, Spanish or German "72,0", a digit typed after it made 7205).
+ */
+internal fun cropDpiText(dpi: Float): String = String.format(Locale.ROOT, "%.1f", dpi)
+
+/**
+ * What a number field keeps of [typed]: digits and the decimal point, a comma (the decimal key of
+ * many languages' keyboards) taken as the point; seven characters at most.
+ */
+internal fun numberTyped(typed: String): String =
+    typed.map { if (it == ',') '.' else it }.filter { it.isDigit() || it == '.' }.joinToString("").take(7)
+
 /** A number typed into a capsule, its unit after it; done as it is typed. */
 @Composable
 private fun NumberField(value: String, unit: String?, modifier: Modifier, onChange: (String) -> Unit) {
@@ -250,7 +264,7 @@ private fun NumberField(value: String, unit: String?, modifier: Modifier, onChan
         BasicTextField(
             text,
             { t ->
-                text = t.filter { it.isDigit() || it == '.' }.take(7)
+                text = numberTyped(t)
                 onChange(text)
             },
             singleLine = true,
