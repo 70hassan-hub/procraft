@@ -1,6 +1,12 @@
 package io.github.artcraftandroid.procraft.canvas
 
 import android.view.MotionEvent
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.unit.IntSize
 
 /**
  * The canvas's part of a touch that began elsewhere: a finger holding the side bar's modify
@@ -74,7 +80,10 @@ class JoinedTouch {
 
     /** An event the canvas's place on the screen heard: its part of a touch it joined late, if any, goes to [take]. */
     fun heard(e: MotionEvent, take: (MotionEvent) -> Unit) {
-        val cut = cut(e.actionMasked, e.actionIndex, IntArray(e.pointerCount) { e.getPointerId(it) }, handing) ?: return
+        val action = e.actionMasked
+        // (most events: a touch the canvas saw begin, a hover: nothing to cut, so nothing made)
+        if (own.isEmpty() && action != MotionEvent.ACTION_DOWN && (handing || action != MotionEvent.ACTION_POINTER_DOWN)) return
+        val cut = cut(action, e.actionIndex, IntArray(e.pointerCount) { e.getPointerId(it) }, handing) ?: return
         val part = part(e, cut.action, cut.keep)
         try {
             take(part)
@@ -121,4 +130,31 @@ class JoinedTouch {
             return out
         }
     }
+}
+
+/**
+ * Hears, for [JoinedTouch], each event of the pointers on the canvas's place on the screen, as the
+ * window has it, before the view holding the canvas passes it on. It only listens: it consumes
+ * nothing and has no say in the events' way, so that view goes on passing the canvas its touches
+ * as it would alone. (A filter in their way, saying no to each touch, still consumed each hover of
+ * a pen held over the canvas, and that view then passed on nothing of the next touch: the pen drew
+ * nothing, nor a finger after it, and a tap closed no panel. #573, #574)
+ */
+fun Modifier.joinsCanvasTouches(heard: (MotionEvent) -> Unit): Modifier = this then CanvasTouchesHeard(heard)
+
+private data class CanvasTouchesHeard(val heard: (MotionEvent) -> Unit) : ModifierNodeElement<CanvasTouchesHeardNode>() {
+    override fun create() = CanvasTouchesHeardNode(heard)
+
+    override fun update(node: CanvasTouchesHeardNode) {
+        node.heard = heard
+    }
+}
+
+private class CanvasTouchesHeardNode(var heard: (MotionEvent) -> Unit) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        // once an event, on its way in
+        if (pass == PointerEventPass.Initial) pointerEvent.motionEvent?.let(heard)
+    }
+
+    override fun onCancelPointerInput() = Unit
 }

@@ -34,7 +34,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +46,7 @@ import io.github.artcraftandroid.procraft.canvas.Panel
 import io.github.artcraftandroid.procraft.canvas.Screen
 import io.github.artcraftandroid.procraft.canvas.SelectionPopup
 import io.github.artcraftandroid.procraft.canvas.TransformPopup
+import io.github.artcraftandroid.procraft.canvas.joinsCanvasTouches
 import io.github.artcraftandroid.procraft.core.LayerInfo
 import io.github.artcraftandroid.procraft.core.ToolKind
 import kotlin.math.roundToInt
@@ -174,13 +174,10 @@ private fun ScreensShown(vm: CanvasViewModel, keptClear: Clearance) {
             androidx.compose.runtime.LaunchedEffect(clearOfCutouts) { vm.applyFitInsets() }
             // a touch the canvas joins late (the modify button held, then the canvas touched) never
             // comes through the view holding it: the canvas takes its part from here (a touch that
-            // begins on the canvas goes on coming through that view, this saying no to it)
+            // begins on the canvas goes on coming through that view)
             AndroidView(
                 factory = { CanvasSurfaceView(it, vm) },
-                modifier = Modifier.fillMaxSize().pointerInteropFilter { e ->
-                    vm.canvasJoined?.invoke(e)
-                    false
-                },
+                modifier = Modifier.fillMaxSize().joinsCanvasTouches { e -> vm.canvasJoined?.invoke(e) },
             )
             // the drawing guide is the canvas's: under every bar and panel
             GuideOverlay(vm)
