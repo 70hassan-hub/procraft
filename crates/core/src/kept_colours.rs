@@ -45,6 +45,12 @@ struct Shared {
     failing: AtomicBool,
     /// How many times they were written, for the tests.
     writes: AtomicU32,
+    /// The next this many writes panic: for tests.
+    #[cfg(test)]
+    panics: AtomicU32,
+    /// A panic in a write ends the thread, as it did: for tests holding that it no longer does.
+    #[cfg(test)]
+    unguarded: AtomicBool,
 }
 
 struct State {
@@ -162,6 +168,10 @@ impl KeptColours {
             file,
             failing: AtomicBool::new(false),
             writes: AtomicU32::new(0),
+            #[cfg(test)]
+            panics: AtomicU32::new(0),
+            #[cfg(test)]
+            unguarded: AtomicBool::new(false),
         };
         KeptColours { shared: Arc::new(shared) }
     }
@@ -245,14 +255,30 @@ impl Shared {
         state.writing = true;
         let text = write_kept(state.brush, state.mask, state.second);
         drop(state);
-        self.write(&text);
+        self.write_guarded(&text);
         self.state().writing = false;
         self.written.notify_all();
         true
     }
 
+    /// `text` written ([`Shared::write`]), a panic there told and let go: it ended the thread with a
+    /// write still said to be under way, so no colour was written again until the app started anew,
+    /// and the desktop's close waited on that write for good.
+    fn write_guarded(&self, text: &str) {
+        #[cfg(test)]
+        if self.unguarded.load(Ordering::Relaxed) {
+            self.write(text);
+            return;
+        }
+        if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.write(text))) {
+            log::error!("keeping the colour: {}", procraft_gpu::panic_message(panic.as_ref()));
+        }
+    }
+
     /// `text` written whole to the file.
     fn write(&self, text: &str) {
+        #[cfg(test)]
+        self.panic_if_asked();
         let Some(file) = &self.file else { return };
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -268,6 +294,17 @@ impl Shared {
                     log::error!("keeping the colour: {e}");
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Shared {
+    /// Panics where a test asked for it ([`Shared::panics`]).
+    #[allow(clippy::panic)] // (only ever asked by a test)
+    fn panic_if_asked(&self) {
+        if self.panics.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok() {
+            panic!("a write of the colours panicking, as a test asked");
         }
     }
 }
@@ -506,6 +543,46 @@ mod tests {
         assert!(per_write < 50.0, "a write takes {per_write:.3} ms");
         assert_eq!(KeptColours::open(path(&dir)).brush(), vec![0.49, 0.5, 0.5]);
         drop(kept);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Set (to anything), the test below leaves the writes unguarded, as they were: for checking
+    /// that it sees the fault, which it must then fail.
+    const COLOURS_UNGUARDED: &str = "PROCRAFT_KEPT_COLOURS_UNGUARDED";
+
+    /// A write of the colours that panics is not the last: the panic ended the writing thread with a
+    /// write still said to be under way, so no colour was written again until the app started anew
+    /// (and the desktop's close waited on it for good). Here the first write panics: it is let go,
+    /// the write is over at once, and the next colour chosen is written and there on the next start.
+    #[test]
+    fn a_write_of_the_colours_that_panics_is_not_the_last() {
+        let dir = dir("panic");
+        let kept = KeptColours::open(path(&dir));
+        kept.shared.unguarded.store(std::env::var_os(COLOURS_UNGUARDED).is_some(), Ordering::Relaxed);
+        kept.shared.panics.store(1, Ordering::Relaxed);
+        // held off the end of the test where it fails: its drop would wait on the write for good
+        let ended = |kept: Arc<KeptColours>, ok: bool, what: &str| {
+            if !ok {
+                std::mem::forget(kept);
+                panic!("{what}");
+            }
+            kept
+        };
+        kept.keep(vec![0.1, 0.2, 0.3], vec![0.0, 0.0, 0.0]);
+        let ok = kept.wait_written(Duration::from_secs(10));
+        let kept = ended(kept, ok, "the write that panicked never ended");
+        assert_eq!(kept.shared.panics.load(Ordering::Relaxed), 0, "the write panicked");
+        // the gap after it waited out, then another colour: written
+        std::thread::sleep(Duration::from_millis(COLOUR_WRITE_GAP_MS * 2));
+        let teal = vec![0.5, 0.6, 0.7];
+        kept.keep(teal.clone(), vec![0.0, 0.0, 0.0]);
+        let ok = kept.wait_written(Duration::from_secs(10));
+        let kept = ended(kept, ok, "a colour after the panic was never written");
+        assert_eq!(kept.shared.writes.load(Ordering::Relaxed), 1, "one write after the panic");
+        drop(kept);
+        let again = KeptColours::open(path(&dir));
+        assert_eq!(again.brush(), teal, "the colour chosen after the panic is there on the next start");
+        drop(again);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

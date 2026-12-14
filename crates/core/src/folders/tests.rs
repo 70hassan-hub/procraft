@@ -605,6 +605,32 @@ fn twenty_saves_keep_one_whole_package_in_the_folder() {
     });
 }
 
+/// Set (to anything), the test below leaves the folders' work unguarded, as it was: for checking
+/// that it sees the fault, which it must then fail.
+const FOLDERS_UNGUARDED: &str = "PROCRAFT_FOLDERS_UNGUARDED";
+
+/// A piece of the folders' work that panics is not the last done: the panic ended their thread
+/// with the piece still said to run and the thread to be there, so no artwork was kept in a
+/// plugin's folder again until the app started anew. Here the first save's package panics: it is
+/// let go, the work is over at once, and the next save is kept.
+#[test]
+fn a_piece_of_the_folders_work_that_panics_is_not_the_last_done() {
+    let app = App::new("panic", &["keep_artworks"]);
+    let timing = Timing { settle: Duration::from_millis(50), longest: Duration::from_secs(5), ..AT_ONCE };
+    app.folders().use_maker(Arc::clone(&app.cpu) as Arc<dyn MakesPackages>, timing);
+    app.folders().panic_next(1, std::env::var_os(FOLDERS_UNGUARDED).is_some());
+    let dir = app.artwork("Panicked", [1, 2, 3, 255]);
+    let started = Instant::now();
+    app.folders().artwork_saved(Weak::new(), &dir);
+    assert!(app.folders().wait_done(Duration::from_secs(10)), "the work never ended after a panic");
+    let ended = started.elapsed();
+    assert_eq!((app.cpu.made.load(Ordering::Relaxed), app.folder_files().len()), (0, 0));
+    app.folders().artwork_saved(Weak::new(), &dir);
+    assert!(app.folders().wait_done(Duration::from_secs(10)), "the next save's work never ended");
+    assert_eq!((app.cpu.made.load(Ordering::Relaxed), app.folder_files().len()), (1, 1), "the next save not kept");
+    println!("a piece of the folders' work panicked: over in {} ms, the next save kept", ended.as_millis());
+}
+
 #[test]
 fn saves_close_together_are_one_package_once_they_stop() {
     let app = App::new("settle", &["keep_artworks"]);

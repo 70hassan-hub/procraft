@@ -91,6 +91,13 @@ struct KeepQueue {
     pictures: std::collections::VecDeque<(Arc<TimeLapse>, procraft_gpu::PendingThumbnail)>,
     /// The thread is keeping them (one it took from the queue, it may be).
     running: bool,
+    /// The next this many pictures panic as they are kept: for tests.
+    #[cfg(test)]
+    panics: u32,
+    /// A panic in keeping a picture ends the thread, as it did: for tests holding that it no
+    /// longer does.
+    #[cfg(test)]
+    unguarded: bool,
 }
 
 impl FrameKeeper {
@@ -141,7 +148,10 @@ impl FrameKeeper {
 }
 
 impl Keeping {
-    /// Keeps the pictures handed over until none is left.
+    /// Keeps the pictures handed over until none is left. One whose keeping panics is let go (told)
+    /// and those after it kept: the panic ended the thread with it still said to be keeping them,
+    /// so no frame handed over later started another, none was kept again, and whatever waited for
+    /// them to settle (an artwork closing) waited its whole limit.
     fn run(&self) {
         loop {
             let next = {
@@ -154,12 +164,39 @@ impl Keeping {
                 next
             };
             let Some((lapse, picture)) = next else { return };
-            match picture.pixels() {
-                Ok(t) => {
-                    lapse.record(t.rgba, t.width, t.height);
-                }
-                Err(e) => log::warn!("a time-lapse frame couldn't be read: {e}"),
+            #[cfg(test)]
+            if self.queue.lock().unguarded {
+                self.keep_one(&lapse, picture);
+                continue;
             }
+            let kept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.keep_one(&lapse, picture)));
+            if let Err(panic) = kept {
+                log::error!("a time-lapse frame couldn't be kept: {}", procraft_gpu::panic_message(panic.as_ref()));
+            }
+        }
+    }
+
+    /// `picture` waited for and kept as `lapse`'s next frame.
+    fn keep_one(&self, lapse: &TimeLapse, picture: procraft_gpu::PendingThumbnail) {
+        #[cfg(test)]
+        self.panic_if_asked();
+        match picture.pixels() {
+            Ok(t) => {
+                lapse.record(t.rgba, t.width, t.height);
+            }
+            Err(e) => log::warn!("a time-lapse frame couldn't be read: {e}"),
+        }
+    }
+
+    /// Panics where a test asked for it ([`KeepQueue::panics`]).
+    #[cfg(test)]
+    #[allow(clippy::panic)] // (only ever asked by a test)
+    fn panic_if_asked(&self) {
+        let mut queue = self.queue.lock();
+        if queue.panics > 0 {
+            queue.panics -= 1;
+            drop(queue);
+            panic!("a time-lapse frame panicking as it is kept, as a test asked");
         }
     }
 }
@@ -2805,5 +2842,41 @@ pub(crate) mod tests {
         assert_eq!((t.count(), spans(&t)), (5, vec![(0, 5)]));
         assert!(dir.join("set-aside-0-segment-1.mp4").exists());
         let _ = fs::remove_dir_all(&artwork);
+    }
+
+    /// Set (to anything), the test below leaves the keeping of time-lapse frames unguarded, as it
+    /// was: for checking that it sees the fault, which it must then fail.
+    const LAPSE_UNGUARDED: &str = "PROCRAFT_LAPSE_KEEPING_UNGUARDED";
+
+    /// A time-lapse frame whose keeping panics is not the last kept: the panic ended the keeper's
+    /// thread with it still said to be keeping, so no later frame started another and none was
+    /// kept again. Here the first frame's keeping panics: it is let go, the keeper settles at once,
+    /// and the next frame is kept.
+    #[test]
+    fn a_time_lapse_frame_whose_keeping_panics_is_not_the_last_kept() {
+        use std::time::{Duration, Instant};
+        let Some(s) = crate::tests::session(128, 128) else { return };
+        let dir = std::env::temp_dir().join(format!("procraft-lapse-panic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_string_lossy().into_owned();
+        s.save(path.clone()).unwrap();
+        let lapse = TimeLapse::new(path);
+        let keeper = s.shared.lock().lapse_keeper.clone();
+        {
+            let mut queue = keeper.inner.queue.lock();
+            queue.unguarded = std::env::var_os(LAPSE_UNGUARDED).is_some();
+            queue.panics = 1;
+        }
+        let started = Instant::now();
+        assert!(!s.record_time_lapse(Arc::clone(&lapse)), "the frame that panicked was kept");
+        assert!(keeper.settle(Duration::from_secs(1)), "the keeper never settled after the panic");
+        let settled = started.elapsed();
+        assert!(settled < Duration::from_secs(4), "the keeper settled {settled:?} after the panic");
+        assert!(s.record_time_lapse(Arc::clone(&lapse)), "no frame kept after one panicked");
+        assert!(keeper.settle(Duration::from_secs(1)));
+        assert_eq!((lapse.count(), keeper.inner.queue.lock().panics), (1, 0));
+        eprintln!("a frame panicked as it was kept: settled in {} ms, the next kept", settled.as_millis());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -427,6 +427,13 @@ struct Queue {
     jobs: Vec<Job>,
     running: bool,
     worker: bool,
+    /// The next this many pieces of work panic: for tests.
+    #[cfg(test)]
+    panics: u32,
+    /// A panic in a piece of work ends the thread, as it did: for tests holding that it no longer
+    /// does.
+    #[cfg(test)]
+    unguarded: bool,
 }
 
 /// What the app has told of a folder that can't be reached.
@@ -696,6 +703,27 @@ impl Folders {
         self.ready.notify_all();
     }
 
+    /// Panics where a test asked for it ([`Queue::panics`]).
+    #[cfg(test)]
+    #[allow(clippy::panic)] // (only ever asked by a test)
+    fn panic_if_asked(&self) {
+        let mut queue = locked(&self.queue);
+        if queue.panics > 0 {
+            queue.panics -= 1;
+            drop(queue);
+            panic!("a plugin's folder's work panicking, as a test asked");
+        }
+    }
+
+    /// Asks the next `panics` pieces of work to panic, `unguarded` as they were before a panic
+    /// was caught: for tests.
+    #[cfg(test)]
+    pub(crate) fn panic_next(&self, panics: u32, unguarded: bool) {
+        let mut queue = locked(&self.queue);
+        queue.panics = panics;
+        queue.unguarded = unguarded;
+    }
+
     /// Waits until no work waits or runs, at most `most`; true if none does.
     #[cfg(test)]
     pub(crate) fn wait_done(&self, most: Duration) -> bool {
@@ -716,6 +744,8 @@ impl Folders {
 
     /// Does `job`; one to wait for again, if it has to.
     fn run(&self, job: Job) -> Option<Job> {
+        #[cfg(test)]
+        self.panic_if_asked();
         match job.work {
             Work::Artwork { dir, session, first, tries } => {
                 let target = self.target(Hook::ArtworkSaved)?;
@@ -985,6 +1015,14 @@ impl Folders {
     }
 }
 
+/// `run` done, none to do again where it panics (told).
+fn guarded(run: impl FnOnce() -> Option<Job>) -> Option<Job> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|panic| {
+        log::error!("a plugin's folder's work stopped: {}", procraft_gpu::panic_message(panic.as_ref()));
+        None
+    })
+}
+
 /// The thread doing the folders' work, while there is any: each piece once it is due, the earliest
 /// first; it ends a second after the last.
 fn work_on(me: &Weak<Folders>) {
@@ -1019,7 +1057,14 @@ fn work_on(me: &Weak<Folders>) {
             }
         };
         let Some(job) = job else { return };
-        let again = folders.run(job);
+        // a piece that panics is let go (told), and the others done: the panic ended the thread
+        // with the piece still said to run and the thread to be there, so no later piece was done
+        // (no artwork kept in a plugin's folder again) until the app started anew
+        let run = || folders.run(job);
+        #[cfg(test)]
+        let again = if locked(&folders.queue).unguarded { run() } else { guarded(run) };
+        #[cfg(not(test))]
+        let again = guarded(run);
         let mut queue = locked(&folders.queue);
         queue.running = false;
         if let Some(again) = again {

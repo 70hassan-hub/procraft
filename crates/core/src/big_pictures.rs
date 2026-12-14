@@ -212,6 +212,13 @@ struct Store {
     making: Option<u64>,
     /// Whether a thread is making them.
     working: bool,
+    /// The next this many pictures panic as they are made: for tests.
+    #[cfg(test)]
+    panics: u32,
+    /// A panic in making a picture ends the thread, as it did: for tests holding that it no longer
+    /// does.
+    #[cfg(test)]
+    unguarded: bool,
 }
 
 struct Shared {
@@ -504,23 +511,19 @@ fn make_waiting(shared: &Shared) {
             }
         }
         let Some(big) = big else { continue };
-        // kept already (by an earlier start), and not wanted in memory: nothing to do
-        let kept = folder.as_deref().is_some_and(|f| file(f, big.id).is_file());
-        let picture = if kept && !wanted {
-            None
-        } else if let Some(picture) = folder.as_deref().and_then(|f| read(f, big.id)) {
-            Some(picture)
+        // one that panics as it is made is let go (told), and the others made: the panic ended the
+        // thread with it still said to be making them, so none was made again until the app
+        // started anew, and a chosen brush drew with its small pictures only
+        let one = || make_one(shared, &big, folder.as_deref(), wanted, &mut made);
+        #[cfg(test)]
+        let picture = if shared.lock().unguarded {
+            let mut one = one;
+            one()
         } else {
-            let drawn =
-                if wanted { big.drawn() } else { procraft_engine::par::within_threads(AHEAD_THREADS, || big.drawn()) };
-            made += usize::from(drawn.is_some());
-            if let (Some((_, pixels)), Some(folder)) = (&drawn, folder.as_deref()) {
-                write(folder, big.id, pixels);
-            }
-            // ready in memory only for a brush chosen (by now)
-            let wanted = wanted || shared.lock().wanted.contains(&big.id);
-            drawn.filter(|_| wanted).and_then(|(side, pixels)| Picture::of(side, &pixels))
+            guarded(one)
         };
+        #[cfg(not(test))]
+        let picture = guarded(one);
         let mut store = shared.lock();
         store.making = None;
         if store.wanted.remove(&big.id)
@@ -536,6 +539,49 @@ fn make_waiting(shared: &Shared) {
             hold(&mut store, big.id, picture);
         }
         shared.changed.notify_all();
+    }
+}
+
+/// `make` done, none made where it panics (told).
+fn guarded(make: impl FnOnce() -> Option<Picture>) -> Option<Picture> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|panic| {
+        log::error!("a brush's big picture couldn't be made: {}", procraft_gpu::panic_message(panic.as_ref()));
+        None
+    })
+}
+
+/// `big`'s picture read, or made and kept in `folder` (`made` counting it); none where it is kept
+/// already and not `wanted` in memory.
+fn make_one(shared: &Shared, big: &Big, folder: Option<&Path>, wanted: bool, made: &mut usize) -> Option<Picture> {
+    #[cfg(test)]
+    panic_if_asked(shared);
+    // kept already (by an earlier start), and not wanted in memory: nothing to do
+    let kept = folder.is_some_and(|f| file(f, big.id).is_file());
+    if kept && !wanted {
+        return None;
+    }
+    if let Some(picture) = folder.and_then(|f| read(f, big.id)) {
+        return Some(picture);
+    }
+    let drawn = if wanted { big.drawn() } else { procraft_engine::par::within_threads(AHEAD_THREADS, || big.drawn()) };
+    *made += usize::from(drawn.is_some());
+    if let (Some((_, pixels)), Some(folder)) = (&drawn, folder) {
+        write(folder, big.id, pixels);
+    }
+    // ready in memory only for a brush chosen (by now)
+    let wanted = wanted || shared.lock().wanted.contains(&big.id);
+    drawn.filter(|_| wanted).and_then(|(side, pixels)| Picture::of(side, &pixels))
+}
+
+/// Panics where a test asked for it ([`Store::panics`]).
+#[cfg(test)]
+#[allow(clippy::panic)] // (only ever asked by a test)
+fn panic_if_asked(shared: &Shared) {
+    let mut store = shared.lock();
+    if store.panics > 0 {
+        store.panics -= 1;
+        drop(store);
+        panic!("a brush's big picture panicking as it is made, as a test asked");
     }
 }
 
@@ -873,6 +919,49 @@ mod tests {
 
     /// Wanted and not made, a picture is made off the thread that asked (which isn't held up), first
     /// among those waiting, and kept; those held in memory never pass their bytes.
+    /// Set (to anything), the test below leaves the making of big pictures unguarded, as it was:
+    /// for checking that it sees the fault, which it must then fail.
+    const BIG_UNGUARDED: &str = "PROCRAFT_BIG_PICTURES_UNGUARDED";
+
+    /// A big picture whose making panics is not the last made: the panic ended the thread making
+    /// them with it still said to be making, so none was made again until the app started anew.
+    /// Here the one made ahead panics: it is let go, the making is over at once, and a brush's
+    /// picture wanted after it is made.
+    #[test]
+    fn a_big_picture_whose_making_panics_is_not_the_last_made() {
+        let _aside = Aside::on();
+        let dir = folder("panic");
+        use_folder(&dir);
+        let big_of = |i: u32| {
+            let mut b = Brush::round_pen();
+            b.shape.image = Some(i);
+            shape_of(&b).unwrap()
+        };
+        {
+            let shared = shared();
+            let mut store = shared.lock();
+            store.unguarded = std::env::var_os(BIG_UNGUARDED).is_some();
+            store.panics = 1;
+        }
+        let started = Instant::now();
+        make_ahead(vec![big_of(shape::STAR)]);
+        assert!(wait_for_big_pictures(Duration::from_secs(30)), "the making never ended after a panic");
+        let ended = started.elapsed();
+        assert_eq!((big_pictures_left(), shared().lock().panics), (0, 0));
+        // wanted after: made
+        let heart = big_of(shape::HEART);
+        assert!(ready(&heart).is_none());
+        let drawn = loop {
+            if let Some(p) = ready(&heart) {
+                break p;
+            }
+            assert!(started.elapsed() < Duration::from_secs(120), "none made after a panic");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(drawn.levels[..SHARPEST * SHARPEST], textures::shape_at(shape::HEART, SHARPEST).unwrap());
+        eprintln!("a big picture panicked: the making over in {} ms, the next made", ended.as_millis());
+    }
+
     #[test]
     fn a_picture_not_made_is_made_aside_first_and_held_within_bounds() {
         let _aside = Aside::on();
