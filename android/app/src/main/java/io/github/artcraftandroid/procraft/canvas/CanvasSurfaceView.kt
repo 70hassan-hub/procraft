@@ -32,6 +32,8 @@ import io.github.artcraftandroid.procraft.core.Adjustment
 class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : SurfaceView(context), SurfaceHolder.Callback {
     private var session: CanvasSession? = null
     private var attached = false
+    private val penStats = MatePadPen()
+    private val displayVote = MatePadDisplay(this) { hz -> session?.setRefreshRate(hz) }
 
     // the window as last given to the session, and the display rotation it was in
     private var windowWidth = 0
@@ -104,12 +106,7 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
 
     private fun remember(width: Int, height: Int, rotation: Int) {
         vm.session?.let { placeGrid(it, width, height, rotation) }
-        // frames no more often than the screen can show them: its fastest refresh at this size
-        display?.let { d ->
-            val size = d.mode
-            val fastest = d.supportedModes.filter { it.physicalWidth == size.physicalWidth && it.physicalHeight == size.physicalHeight }.maxOfOrNull { it.refreshRate }
-            vm.session?.setRefreshRate(fastest ?: d.refreshRate)
-        }
+        displayVote.attach()
         vm.screenCentre = Offset(width / 2f, height / 2f)
         windowWidth = width
         windowHeight = height
@@ -168,6 +165,9 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        removeCallbacks(predictionOver)
+        displayVote.detach()
+        penStats.reset()
         // returns once the render thread has stopped drawing into the surface
         session?.detachWindow()
         attached = false
@@ -213,6 +213,7 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
                     val kind = kindOf(e, i)
                     // a pen's stroke goes by its lean only if its device says how it leans
                     if (kind == PointerKind.STYLUS || kind == PointerKind.STYLUS_ERASER) {
+                        strokePointer = e.getPointerId(i)
                         s.setPenTiltKnown(tiltKnown(e))
                         penStrokes.began(e.deviceId)
                         summedPointer = e.getPointerId(i)
@@ -283,7 +284,13 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
             }
             else -> emptyList()
         }
-        if (e.actionMasked == MotionEvent.ACTION_MOVE && !edgeSwipes.takes(strokePointer)) predict(s)
+        if (e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount == 1 &&
+            !edgeSwipes.takes(strokePointer) && strokePointer !in palms &&
+            e.findPointerIndex(strokePointer) >= 0) {
+            predict(s)
+        } else if (e.actionMasked != MotionEvent.ACTION_MOVE) {
+            removeCallbacks(predictionOver)
+        }
         obey(out)
         scheduleTouchTick(s)
         scheduleEdgeTick()
@@ -468,6 +475,11 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
         // Edit Layout moves the bars: the canvas takes no touch (no colour picked, nothing painted)
         if (vm.editingLayout) return true
         if (penButton(e)) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> displayVote.input(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> displayVote.input(false)
+        }
+        penStats.observe(e)
         predictor.use { it.record(e) }
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             // the strokes' sound, resting while none was drawn, wakes for this one
@@ -638,6 +650,7 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
     }
 
     override fun onDetachedFromWindow() {
+        displayVote.detach()
         if (vm.penKeyHeard === penKeyHeard) vm.penKeyHeard = null
         if (vm.canvasTouch === passedTouch) vm.canvasTouch = null
         if (vm.canvasJoined === joinedTouch) vm.canvasJoined = null
@@ -657,6 +670,9 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
      * held there don't go on undoing out of sight.
      */
     private fun letGoTouches() {
+        displayVote.pause()
+        penStats.reset()
+        removeCallbacks(predictionOver)
         removeCallbacks(touchTick)
         palms.clear()
         val s = session ?: return
@@ -761,8 +777,8 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
 
     /** Draws the predicted next samples of the stroke ahead of it (replaced at the next input). */
     private fun predict(s: CanvasSession) {
-        removeCallbacks(predictionOver)
         val p = predictor.use { it.predict() } ?: return
+        removeCallbacks(predictionOver)
         try {
             val i = p.findPointerIndex(strokePointer)
             if (i >= 0) s.strokePredict(samples(p, i))

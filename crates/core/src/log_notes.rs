@@ -821,6 +821,13 @@ impl Pace {
             self.latency.said(),
             self.apart.said()
         );
+        // This measures CPU return from present, never panel scanout.
+        #[cfg(target_os = "android")]
+        let line = format!(
+            "{line} | MatePadInk inputToPresentP99Ms={:?} frameGapP99Ms={:?}",
+            self.latency.within(0.99),
+            self.apart.within(0.99)
+        );
         *self = Pace { told: Some(now), ..Pace::new() };
         Some(line)
     }

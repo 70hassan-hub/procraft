@@ -12,6 +12,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PenLeanTest {
+    @Test
+    fun rollIsIndependentOfOrientationAndHistoryKeepsFractionalTime() {
+        val sample = penSample(2f, 3f, 0.73f, 0.1f, 0.25f, 100.375, roll = 1.5f)
+        assertEquals(1.5f, sample.roll, 0f)
+        assertEquals(0.25f, sample.orientation, 0f)
+        assertEquals(100.375, sample.timeMs, 0.0)
+        assertEquals(0f, penSample(2f, 3f, 0.5f, 0f, 1f, 12.0).roll, 0f)
+        assertEquals(0f, penSample(2f, 3f, 0.5f, 0f, 1f, 12.0, roll = Float.NaN).roll, 0f)
+    }
+
     private fun radians(degrees: Int) = degrees * PI / 180.0
 
     /** The tilt axis Android makes of tilts [x] and [y] (radians). */

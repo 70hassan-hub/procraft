@@ -39,15 +39,16 @@ internal fun penSample(
     orientation: Float,
     ms: Double,
     told: Boolean = true,
+    roll: Float = 0f,
 ): PenSample {
     val turn = if (orientation.isFinite()) orientation else 0f
-    return PenSample(x, y, plainPressure(pressure), penLean(tilt, turn), penWay(told, turn), ms)
+    return PenSample(x, y, plainPressure(pressure), penLean(tilt, turn), penWay(told, turn), ms, if (roll.isFinite()) roll else 0f)
 }
 
 internal fun plainPressure(pressure: Float): Float = if (pressure.isNaN()) 0f else pressure.coerceIn(0f, 1f)
 
 /** Pointer [i]'s samples in [e], oldest first, each made plain ([penSample]). */
-internal fun penSamples(e: MotionEvent, i: Int): List<PenSample> {
+internal fun penSamples(e: MotionEvent, i: Int, barrel: PenRollSource = noBarrelRoll): List<PenSample> {
     val out = ArrayList<PenSample>(e.historySize + 1)
     val told = wayKnown(e)
     for (h in 0 until e.historySize) {
@@ -57,8 +58,9 @@ internal fun penSamples(e: MotionEvent, i: Int): List<PenSample> {
             e.getHistoricalPressure(i, h),
             e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, h),
             e.getHistoricalOrientation(i, h),
-            e.getHistoricalEventTime(h).toDouble(),
+            sampleUptimeMs(e, h),
             told,
+            barrel.radians(e, i, h) ?: 0f,
         )
     }
     out += penSample(
@@ -67,8 +69,9 @@ internal fun penSamples(e: MotionEvent, i: Int): List<PenSample> {
         e.getPressure(i),
         e.getAxisValue(MotionEvent.AXIS_TILT, i),
         e.getOrientation(i),
-        e.eventTime.toDouble(),
+        sampleUptimeMs(e),
         told,
+        barrel.radians(e, i, -1) ?: 0f,
     )
     return out
 }

@@ -195,6 +195,8 @@ android {
     productFlavors {
         create("full") {
             dimension = "edition"
+            // Preserve the Kotlin/JNI namespace while coexisting with upstream installations.
+            applicationIdSuffix = ".matepad"
             isDefault = true
         }
         create("pocket") {

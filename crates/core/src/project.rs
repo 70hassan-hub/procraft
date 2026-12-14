@@ -1980,8 +1980,7 @@ impl CanvasSession {
     /// Opens a layered artwork package (as the Share menu's first row writes) from `path`.
     #[uniffi::constructor]
     pub fn open_package(path: String) -> Result<Arc<CanvasSession>, MobileError> {
-        let bytes = fs::read(&path).map_err(|e| file_error(crate::message!("opening the file"), e))?;
-        let imported = procraft_engine::native::read(&bytes)
+        let imported = procraft_engine::native::read_path(Path::new(&path))
             .map_err(|e| file_error(crate::message!("opening the file"), format!("{e:?}")))?;
         let session = CanvasSession::with_document(imported.document, imported.name, imported.pixels);
         {
@@ -3639,8 +3638,7 @@ pub enum PsdOutcome {
 /// `segment-N.mp4` (N from 1, in order); none if it keeps none.
 #[uniffi::export]
 pub fn package_time_lapse(path: String, dir: String) -> Result<Option<PackageTimeLapse>, MobileError> {
-    let bytes = fs::read(&path).map_err(|e| file_error(crate::message!("opening the file"), e))?;
-    let Some(t) = procraft_engine::native::read_time_lapse(&bytes)
+    let Some(t) = procraft_engine::native::read_time_lapse_path(Path::new(&path))
         .map_err(|e| file_error(crate::message!("opening the file"), format!("{e:?}")))?
     else {
         return Ok(None);

@@ -97,7 +97,15 @@ pub enum ReadError {
 
 /// Reads a package.
 pub fn read(bytes: &[u8]) -> Result<Imported, ReadError> {
-    let zip = ZipReader::new(bytes).ok_or(ReadError::NotAPackage)?;
+    read_zip(ZipReader::new(bytes).ok_or(ReadError::NotAPackage)?)
+}
+
+/// Use a seekable archive when the package is already on disk.
+pub fn read_path(path: &std::path::Path) -> Result<Imported, ReadError> {
+    read_zip(ZipReader::open(path).ok_or(ReadError::NotAPackage)?)
+}
+
+fn read_zip(zip: ZipReader<'_>) -> Result<Imported, ReadError> {
     let archive = Archive::read(&zip.read("Document.archive").ok_or(ReadError::NotAPackage)?)
         .ok_or(ReadError::Damaged("document"))?;
     let root = archive.root().ok_or(ReadError::Damaged("document"))?;
@@ -434,7 +442,7 @@ impl Canvas<'_> {
                 };
                 let (tx, ty) =
                     at.split_once('~').and_then(|(x, y)| Some((x.parse::<usize>().ok()?, y.parse::<usize>().ok()?)))?;
-                (tx * t < w && ty * t < h).then(|| (name.to_owned(), tx, ty, lzo))
+                (tx < w.div_ceil(t) && ty < h.div_ceil(t)).then(|| (name.to_owned(), tx, ty, lzo))
             })
             .collect();
         tiles.sort_by_key(|&(_, tx, ty, lzo)| (tx, ty, lzo));
@@ -1031,7 +1039,15 @@ fn write_time_lapse<W: std::io::Write>(
 
 /// The time-lapse a package keeps, or none if it keeps none (no recording setting and no video).
 pub fn read_time_lapse(bytes: &[u8]) -> Result<Option<TimeLapse>, ReadError> {
-    let zip = ZipReader::new(bytes).ok_or(ReadError::NotAPackage)?;
+    read_video_zip(ZipReader::new(bytes).ok_or(ReadError::NotAPackage)?)
+}
+
+/// Avoid a second file-sized heap allocation when importing the recording.
+pub fn read_time_lapse_path(path: &std::path::Path) -> Result<Option<TimeLapse>, ReadError> {
+    read_video_zip(ZipReader::open(path).ok_or(ReadError::NotAPackage)?)
+}
+
+fn read_video_zip(zip: ZipReader<'_>) -> Result<Option<TimeLapse>, ReadError> {
     let archive = Archive::read(&zip.read("Document.archive").ok_or(ReadError::NotAPackage)?)
         .ok_or(ReadError::Damaged("document"))?;
     let root = archive.root().ok_or(ReadError::Damaged("document"))?;
@@ -1532,6 +1548,22 @@ mod tests {
         })
     }
 
+    fn check_disk_reader(bytes: &[u8], label: &str) {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("procraft-{label}-{}.procreate", std::process::id()));
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).unwrap();
+        file.write_all(bytes).unwrap();
+        drop(file);
+        let disk = read_path(&path);
+        let video = read_time_lapse_path(&path);
+        std::fs::remove_file(&path).unwrap();
+        let disk = disk.unwrap();
+        let memory = read(bytes).unwrap();
+        assert_eq!(disk.name, memory.name);
+        assert_eq!(disk.pixels, memory.pixels);
+        assert_eq!(video, read_time_lapse(bytes));
+    }
+
     #[test]
     fn the_reference_window_and_its_picture_come_back_from_a_package() {
         let window = ReferenceWindow {
@@ -1646,6 +1678,7 @@ mod tests {
         });
 
         let back = read(&bytes).unwrap();
+        check_disk_reader(&bytes, "edges");
         assert_eq!(back.name, "Round trip");
         assert_eq!(back.strokes, 7);
         let d = &back.document;
@@ -2238,6 +2271,7 @@ mod tests {
             bitrate: 8_000_000,
         };
         let bytes = export(Some(&t));
+        check_disk_reader(&bytes, "film");
         let zip = ZipReader::new(&bytes).unwrap();
         assert_eq!(zip.read("video/segments/segment-1.mp4").as_deref(), Some(&b"first"[..]));
         let archive = Archive::read(&zip.read("Document.archive").unwrap()).unwrap();
