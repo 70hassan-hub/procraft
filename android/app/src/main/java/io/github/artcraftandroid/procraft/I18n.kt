@@ -20,7 +20,12 @@ class ProCraftApplication : Application() {
 
 private var preferred = emptyList<String>()
 @Volatile private var messages = emptyMap<String, String>()
-private val slot = Regex("\\{([0-9]+)}")
+/**
+ * A message's argument slot, `{0}` and on. Both braces escaped: Android's regular expressions
+ * refuse a `}` standing alone (the desktop's take it), and an app that made this at its start
+ * stopped there on every phone and tablet.
+ */
+internal val TR_SLOT = Regex("\\{([0-9]+)\\}")
 
 internal fun updateLanguage(configuration: Configuration) {
     val locales = configuration.locales
@@ -46,7 +51,7 @@ internal fun <T> localized(table: () -> T): ReadOnlyProperty<Any?, T> = object :
 }
 
 internal fun tr(source: String, vararg args: Any?): String =
-    slot.replace(tr(source)) { match ->
+    TR_SLOT.replace(tr(source)) { match ->
         val index = match.groupValues[1].toIntOrNull()
         if (index != null && index < args.size) args[index].toString() else match.value
     }
