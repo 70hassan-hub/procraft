@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.procraftpocket
 
+import io.github.artcraftandroid.procraft.tr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -51,7 +52,7 @@ fun shareExtension(format: String): String = when (format) {
 
 /** A shared artwork's file name: its name with spaces as underscores (as the phone names them), plain letters only. */
 fun sharedArtworkName(name: String): String =
-    name.trim().ifEmpty { "Untitled Artwork" }.replace(' ', '_').filter { it.isLetterOrDigit() || it in "_-" }.ifEmpty { "Untitled_Artwork" }
+    name.trim().ifEmpty { tr("Untitled Artwork") }.replace(' ', '_').filter { it.isLetterOrDigit() || it in "_-" }.ifEmpty { "Untitled_Artwork" }
 
 /** [base].[extension] in [taken]'s company: a number added when the name is already used. */
 fun freeName(base: String, extension: String, taken: Set<String>): String {
@@ -229,7 +230,7 @@ fun providedName(context: Context, uri: Uri): String? = runCatching {
 fun copyIn(context: Context, uri: Uri): File? {
     val temp = File(context.cacheDir, "import-${System.nanoTime()}")
     return runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } } ?: error("nothing to read")
+        context.contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } } ?: error(tr("nothing to read"))
         temp
     }.getOrElse {
         temp.delete()

@@ -404,8 +404,19 @@ pub(crate) fn call(state: &mut HostState, method: &str, args: Value) -> Answer {
             mark(state);
             Ok(json!({}))
         }
+        "ui.translate" => {
+            let source = text(&args, "text")?;
+            let values = arg(&args, "values")
+                .and_then(Value::as_array)
+                .ok_or_else(|| ApiError::bad("values must be strings"))?; // i18n: literal
+            if source.chars().count() > 400 || values.len() > 16 || values.iter().any(|v| !v.is_string()) {
+                return Err(ApiError::bad("the message is too long or has invalid arguments")); // i18n: literal
+            }
+            let encoded = format!("{}{}", crate::i18n::PLUGIN_TEMPLATE, json!([source, values]));
+            Ok(json!({ "text": state.shared.messages.text(encoded), "language": crate::app_language() }))
+        }
         "ui.notice" => {
-            let words = labelled(&args, "text", 200)?;
+            let words = state.shared.messages.text(labelled(&args, "text", 200)?);
             if let Some(plugins) = state.shared.plugins.upgrade() {
                 plugins.say(&words);
             }
@@ -664,11 +675,11 @@ fn commands_register(state: &HostState, args: &Value) -> Answer {
     if !own_name(name) {
         return Err(ApiError::bad("a command's name is lowercase letters, digits, - and _"));
     }
-    let label = labelled(args, "label", 60)?;
+    let label = state.shared.messages.text(labelled(args, "label", 60)?);
     let group = match opt_text(args, "group")? {
-        Some(group) if plain(group, 40) => group.to_owned(),
+        Some(group) if plain(group, 40) => state.shared.messages.text(group.to_owned()),
         Some(_) => return Err(ApiError::bad("`group` isn't plain words")),
-        None => "Plugins".to_owned(),
+        None => crate::tr("Plugins").to_owned(),
     };
     let full = format!("{}:{name}", state.shared.id);
     {
@@ -813,7 +824,7 @@ fn ui_menu_item(state: &HostState, args: &Value) -> Answer {
     if !valid_key(id) {
         return Err(ApiError::bad("a menu item's id is lowercase letters, digits and _"));
     }
-    let label = labelled(args, "label", 40)?;
+    let label = state.shared.messages.text(labelled(args, "label", 40)?);
     let command = text(args, "command")?;
     if command.is_empty() || command.len() > 200 {
         return Err(ApiError::bad("`command` names a command"));
@@ -867,6 +878,7 @@ fn ui_show_panel(state: &HostState, args: &Value) -> Answer {
     let brush = |key: i64| session.as_ref().and_then(|s| s.plugin_brush(key));
     let mut shows = crate::plugin_panel::read_panel_with(&described, &brush, &|_| None)
         .ok_or_else(|| ApiError::bad("the panel doesn't hold up: see the rows a panel may have"))?;
+    shows.localize(&state.shared.messages);
     {
         let mut registry = state.shared.registry();
         shows.at = if ring { registry.at } else { None };
@@ -885,7 +897,8 @@ fn ui_show_panel(state: &HostState, args: &Value) -> Answer {
 /// showed), asked for its picture with a `draw` message. Shown again with the same id, it keeps
 /// its picture until it draws anew.
 fn ui_draw_panel(state: &HostState, args: &Value) -> Answer {
-    let asked = craft_plugin_host::draw::read_panel(args).map_err(|e| ApiError::new(e.code, e.message))?;
+    let mut asked = craft_plugin_host::draw::read_panel(args).map_err(|e| ApiError::new(e.code, e.message))?;
+    asked.title = asked.title.map(|title| state.shared.messages.text(title));
     let message = {
         let mut registry = state.shared.registry();
         registry.panel = None;
@@ -914,7 +927,8 @@ fn ui_draw_panel(state: &HostState, args: &Value) -> Answer {
 /// view (in place of any panel it showed), the page a file in its assets. Shown again with the same
 /// id, its page keeps what it was posted.
 fn ui_web_panel(state: &HostState, args: &Value) -> Answer {
-    let asked = craft_plugin_host::web::read_panel(args).map_err(|e| ApiError::new(e.code, e.message))?;
+    let mut asked = craft_plugin_host::web::read_panel(args).map_err(|e| ApiError::new(e.code, e.message))?;
+    asked.title = asked.title.map(|title| state.shared.messages.text(title));
     let shared = &state.shared;
     let store = shared.store.as_deref().ok_or_else(|| ApiError::unsupported("no plugin folder"))?;
     if crate::plugin_v2::read_asset(store, &shared.id, &shared.version, &asked.html).is_none() {
@@ -989,7 +1003,9 @@ fn ui_settings(state: &HostState, args: &Value) -> Answer {
         if !seen.insert(short.to_owned()) {
             return Err(ApiError::bad("each setting has a key of its own: lowercase letters, digits and _"));
         }
-        controls.push(setting_control(id, row, &kept)?);
+        let mut control = setting_control(id, row, &kept)?;
+        crate::i18n::with_languages(|languages| control.localize(&state.shared.messages, languages));
+        controls.push(control);
     }
     // the rows kept, for its card while it is off
     if let Ok(mut kept) = state.shared.kept.lock()

@@ -84,6 +84,6 @@ class PocketActivity : ComponentActivity() {
         intent.action = null
         // brought in as Pocket's own Import does: an artwork to the gallery, brushes to the library,
         // a palette to the palettes, a plugin asked about here
-        vm.importFiles(listOf(uri), from) { failed -> if (failed > 0) vm.tell("A file couldn't be imported.") }
+        vm.importFiles(listOf(uri), from) { failed -> if (failed > 0) vm.tell(tr("A file couldn't be imported.")) }
     }
 }

@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.procraftpocket
 
+import io.github.artcraftandroid.procraft.tr
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
@@ -364,7 +365,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         val rgb = listOf(((bg shr 16) and 255) / 255f, ((bg shr 8) and 255) / 255f, (bg and 255) / 255f)
         start(then = { timeLapse.setSettings(io.github.artcraftandroid.procraft.core.TimeLapseSettings(p.timeLapseResolution, p.timeLapseQuality, p.timeLapseHevc)) }) {
             val dir = newFolder()
-            val s = CanvasSession.newCustom(presetWidth(p).coerceAtLeast(1u), presetHeight(p).coerceAtLeast(1u), p.dpi, rgb, !p.backgroundHidden, "Untitled Artwork")
+            val s = CanvasSession.newCustom(presetWidth(p).coerceAtLeast(1u), presetHeight(p).coerceAtLeast(1u), p.dpi, rgb, !p.backgroundHidden, tr("Untitled Artwork"))
             s.setNewProfile(p.profile)
             s to dir
         }
@@ -1398,16 +1399,16 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 val frames = bytes?.takeIf { session === s }?.let { withContext(Dispatchers.Default) { runCatching { s.insertGifFrames(it, false) }.getOrNull() } }
                 if (frames != null) {
                     changed()
-                    if (frames.added == 0u) say("Insert", if (frames.full) "no room for more layers" else "this picture can't be opened")
-                    else say("Frames", "saved to timeline", io.github.artcraftandroid.procraft.core.NoticeKind.DONE)
+                    if (frames.added == 0u) say(tr("Insert"), if (frames.full) tr("no room for more layers") else tr("this picture can't be opened"))
+                    else say(tr("Frames"), tr("saved to timeline"), io.github.artcraftandroid.procraft.core.NoticeKind.DONE)
                     return@launch
                 }
             }
             val image = withContext(Dispatchers.IO) { readPicture(context, uri, premultiplied = false, most = INSERT_MOST_SIDE) }
             if (session !== s) return@launch
             when {
-                image == null -> say("Insert", "this picture can't be opened")
-                s.insertImage(image, false) == null -> say("Insert", "no room for more layers")
+                image == null -> say(tr("Insert"), tr("this picture can't be opened"))
+                s.insertImage(image, false) == null -> say(tr("Insert"), tr("no room for more layers"))
                 else -> {
                     changed()
                     open(Panel.Transform)
@@ -1453,10 +1454,10 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (session !== s) return
         when {
-            added == 0 -> say("Insert", if (full) "no room for more layers" else "this video can't be opened")
+            added == 0 -> say(tr("Insert"), if (full) tr("no room for more layers") else tr("this video can't be opened"))
             else -> {
                 if (animation.let { it == null || it.pages }) setAnimationAssist(true) else changed()
-                say("Frames", "saved to timeline", io.github.artcraftandroid.procraft.core.NoticeKind.DONE)
+                say(tr("Frames"), tr("saved to timeline"), io.github.artcraftandroid.procraft.core.NoticeKind.DONE)
             }
         }
     }
@@ -1485,7 +1486,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             // its middle just above the canvas's top (the core keeps new text on the canvas, the phone doesn't)
             val info = textBox(placed).getOrNull(3)?.let { tall -> newTextAbove(going, window.density, tall) }?.let { placed.copy(y = it) } ?: placed
             if (s.textBegin(null, info) == null) {
-                say("Add text", "no room for more layers")
+                say(tr("Add text"), tr("no room for more layers"))
                 return@launch
             }
             // edited at once: all of it chosen, the keyboard up
@@ -1713,7 +1714,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         if (text.editing) {
             // a change to the box's width goes back a step at a time; otherwise the edit is kept and
             // undone as a step (a text an undo took back to editing: its own step undone)
-            if (!text.stepBox(undo = true)) text.undo { if (session === s) step(s.undo(), "Undo") }
+            if (!text.stepBox(undo = true)) text.undo { if (session === s) step(s.undo(), tr("Undo")) }
             return
         }
         // a finished text's step takes it back to editing that text first
@@ -1726,7 +1727,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        step(s.undo(), "Undo")
+        step(s.undo(), tr("Undo"))
     }
 
     fun redo() {
@@ -1734,7 +1735,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             if (!text.stepBox(undo = false)) text.end(true)
             return
         }
-        step(session?.redo(), "Redo")
+        step(session?.redo(), tr("Redo"))
     }
 
     /** An undo or redo the touches or a button did: its message, as the phone shows it (unless a plugin hides it). */
@@ -1785,8 +1786,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Photo: a picture from the phone's photos made a new artwork, and opened. */
     fun importPhoto(uri: android.net.Uri) = start {
-        val image = readPicture(getApplication<Application>(), uri) ?: error("the picture can't be read")
-        CanvasSession.fromImage(image, "Untitled Artwork") to newFolder()
+        val image = readPicture(getApplication<Application>(), uri) ?: error(tr("the picture can't be read"))
+        CanvasSession.fromImage(image, tr("Untitled Artwork")) to newFolder()
     }
 
     /**
@@ -1805,7 +1806,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             // a plugin is asked about here, on Prefs › Plugins' question
             came.firstOrNull { it.second == FileKind.Plugin }?.let { (uri, _) -> offerPlugin(uri, from) }
             if (came.any { it.second == FileKind.Brushes }) {
-                if (session != null) addPendingBrushes() else tell("Brushes will be added to the library when a canvas opens.")
+                if (session != null) addPendingBrushes() else tell(tr("Brushes will be added to the library when a canvas opens."))
             }
             val failed = came.count { it.second == null }
             if (failed > 0) said(failed)
@@ -1833,7 +1834,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 else -> {}
             }
             val dir = newFolder()
-            val title = name?.substringBeforeLast('.')?.trim()?.ifBlank { null } ?: "Untitled Artwork"
+            val title = name?.substringBeforeLast('.')?.trim()?.ifBlank { null } ?: tr("Untitled Artwork")
             val ok = when (importKind(name, context.contentResolver.getType(uri), head)) {
                 ImportKind.Psd -> copyIn(context, uri)?.let { f -> try { importPsdFile(f, dir, title) } finally { f.delete() } } ?: false
                 ImportKind.Picture -> readPicture(context, uri)?.let { image ->
@@ -1925,7 +1926,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { runCatching { s.keepBrushes(brushesDir) }.onFailure { Log.e(TAG, "keeping the brushes", it) } }
                 if (session === s) changed()
             }
-            if (unread) tell("A brush file couldn't be read.") else if (added != null) tell("Brushes added to the library.")
+            if (unread) tell(tr("A brush file couldn't be read.")) else if (added != null) tell(tr("Brushes added to the library."))
         }
     }
 
