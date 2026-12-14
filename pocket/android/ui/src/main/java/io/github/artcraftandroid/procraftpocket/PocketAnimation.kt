@@ -181,7 +181,11 @@ fun BoxWithConstraintsScope.AssistBar(vm: PocketViewModel) {
         // Back: the onion page first, then Settings
         InnerBack(onion, vm) { onion = false }
     }
-    if (vm.frameOptionsOpen && !a.pages) FrameOptionsSheet(vm, a, k, cardFrame(maxWidth, maxHeight - footButtons(), AssistSize.SheetHeight))
+    if (vm.frameOptionsOpen && !a.pages) {
+        // what plugins add to the frame's options: the card grows a row for each
+        val extra = androidx.compose.runtime.remember(vm.plugins.list, vm.currentFrame, vm.animationFrameIds) { framePluginRows(vm.plugins.plugins, vm.frameBeforeLast()) }
+        FrameOptionsSheet(vm, a, k, cardFrame(maxWidth, maxHeight - footButtons(), frameOptionsHeight(extra.size)), extra)
+    }
 }
 
 @Composable
@@ -446,9 +450,12 @@ private fun OnionColoursSheet(vm: PocketViewModel, a: AnimationSettings, f: Card
     }
 }
 
-/** Frame options: how long the frame is held, Duplicate, Delete; the first frame as the background, the last as the foreground. */
+/**
+ * Frame options: how long the frame is held, Duplicate, Delete, then what plugins add ([extra]: In-between, their actions);
+ * the first frame as the background, the last as the foreground.
+ */
 @Composable
-private fun FrameOptionsSheet(vm: PocketViewModel, a: AnimationSettings, k: CardColors, f: CardFrame) {
+private fun FrameOptionsSheet(vm: PocketViewModel, a: AnimationSettings, k: CardColors, f: CardFrame, extra: List<FramePluginRow>) {
     val c = LocalPocketColors.current
     ToolCard(k, f, { if (!it) vm.frameOptionsOpen = false }, { SheetTitle("Frame options", k) }) {
         Column(Modifier.offset(AssistSize.GroupInset, AssistSize.OptionsTop).width(f.width - AssistSize.GroupInset * 2)) {
@@ -464,6 +471,13 @@ private fun FrameOptionsSheet(vm: PocketViewModel, a: AnimationSettings, k: Card
                 Box(Modifier.fillMaxWidth().height(GuideSize.Line).background(k.line))
                 Box(Modifier.fillMaxWidth().height(AssistSize.SwitchRow).clickable { vm.deleteFrame() }) {
                     Text("Delete", Modifier.align(Alignment.CenterStart).padding(start = GuideSize.LabelX), color = c.danger, fontSize = 17.sp)
+                }
+                for (row in extra) {
+                    Box(Modifier.fillMaxWidth().height(GuideSize.Line).background(k.line))
+                    val act = { when (row) { FramePluginRow.Inbetween -> vm.addInbetween(); is FramePluginRow.Action -> vm.runFrameAction(row.key) } }
+                    Box(Modifier.fillMaxWidth().height(AssistSize.SwitchRow).clickable(onClick = act)) {
+                        Text(row.label, Modifier.align(Alignment.CenterStart).padding(start = GuideSize.LabelX), color = k.ink, fontSize = 17.sp)
+                    }
                 }
             }
             Box(Modifier.height(AssistSize.GroupGap))

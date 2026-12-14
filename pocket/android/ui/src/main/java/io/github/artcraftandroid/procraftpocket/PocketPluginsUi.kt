@@ -16,12 +16,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.core.PanelRow
+import io.github.artcraftandroid.procraft.core.PluginBadge
 import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.PluginInfo
+import io.github.artcraftandroid.procraft.core.PluginKind
 import io.github.artcraftandroid.procraft.core.PluginPanel
 import io.github.artcraftandroid.procraft.core.PluginPlace
 import io.github.artcraftandroid.procraft.core.PluginSlider
 import io.github.artcraftandroid.procraft.core.Plugins
+import io.github.artcraftandroid.procraft.core.filterLayerBadge
+import io.github.artcraftandroid.procraft.core.pluginKindBadge
+import io.github.artcraftandroid.procraft.core.trianglePicture
+import io.github.artcraftandroid.procraft.core.trianglePoint
+import io.github.artcraftandroid.procraft.core.triangleSv
 
 /** The plugins' rows for [place] in an Actions tab: their actions, and their switches there, while they are on. */
 fun pluginRows(vm: PocketViewModel, place: PluginPlace): List<ActionRow> {
@@ -64,6 +71,105 @@ fun newLayerRows(p: Plugins): List<NewLayerRow> {
     if (kinds.isEmpty() && filters.isEmpty()) return emptyList()
     return listOf(NewLayerRow.Plain) + kinds.map { NewLayerRow.Kind(it.key, it.label) } + listOfNotNull(NewLayerRow.Filter.takeIf { filters.isNotEmpty() })
 }
+
+/**
+ * What + 's menu shows in [row]'s glyph place, as the layers it adds show on their thumbnails: a plugin kind's badge
+ * ([kindBadge]: the one its manifest draws, or a plug), the filter layers' for Filter Layer ([filterBadge]); none for a
+ * layer of the app's own, or a kind no plugin adds now.
+ */
+fun newLayerBadge(
+    row: NewLayerRow,
+    p: Plugins,
+    kindBadge: (PluginKind) -> PluginBadge = ::pluginKindBadge,
+    filterBadge: () -> PluginBadge = ::filterLayerBadge,
+): PluginBadge? = when (row) {
+    NewLayerRow.Plain -> null
+    is NewLayerRow.Kind -> runCatching { p.layerKinds().firstOrNull { it.key == row.key }?.let(kindBadge) }.getOrNull()
+    NewLayerRow.Filter -> runCatching { filterBadge() }.getOrNull()
+}
+
+/**
+ * Classic's square as a plugin has it in place of the app's own ([classicSquare]): its [picture] for a hue, so many pixels
+ * square (premultiplied RGBA; none while it can't be drawn), the saturation and brightness a touch at a point [pick]s
+ * (points 0..1 across and down), the [point] a colour's knob sits at, and, while it has the hue on a ring of its own, the
+ * [hue] a touch starting at a point picks and the [huePoint] the hue's knob sits at (none: the hue slider has the hue).
+ */
+class ClassicSquare(
+    val picture: (hue: Float, side: Int) -> ByteArray?,
+    val pick: (x: Float, y: Float) -> List<Float>?,
+    val point: (s: Float, v: Float) -> List<Float>?,
+    val hue: (x: Float, y: Float) -> Float? = { _, _ -> null },
+    val huePoint: (h: Float) -> List<Float>? = { null },
+)
+
+/** The core's triangle for Classic's square: its picture for a hue, the colour at a point, a colour's point. */
+class ClassicTriangle(
+    val picture: (hue: Float, side: UInt) -> ByteArray = ::trianglePicture,
+    val sv: (x: Float, y: Float) -> List<Float> = ::triangleSv,
+    val point: (s: Float, v: Float) -> List<Float> = ::trianglePoint,
+)
+
+/**
+ * Classic's square as the plugins on have it: a picker plugin's ([Plugins.pickerOn]), its picture drawn by [drawPicker]
+ * (on the open canvas's GPU), its touches, knobs and hue ring its own; else the [triangle] a plugin asks for
+ * ([Plugins.colourTriangle]); none while neither (the app's own square), nor while a plugin fails to say. An answer a
+ * plugin fails to give is none: the knob then sits as on the app's own square, and the touch picks nothing.
+ */
+fun classicSquare(p: Plugins, drawPicker: (hue: Float, side: UInt) -> ByteArray?, triangle: ClassicTriangle = ClassicTriangle()): ClassicSquare? = when {
+    runCatching { p.pickerOn() }.getOrDefault(false) -> ClassicSquare(
+        picture = { h, n -> runCatching { drawPicker(h, n.toUInt()) }.getOrNull() },
+        pick = { x, y -> runCatching { p.pickerPick(x, y) }.getOrNull() },
+        point = { s, v -> runCatching { p.pickerPoint(s, v) }.getOrNull() },
+        hue = { x, y -> runCatching { p.pickerHue(x, y) }.getOrNull() },
+        huePoint = { h -> runCatching { p.pickerHuePoint(h) }.getOrNull() },
+    )
+    runCatching { p.colourTriangle() }.getOrDefault(false) -> ClassicSquare(
+        picture = { h, n -> runCatching { triangle.picture(h, n.toUInt()) }.getOrNull() },
+        pick = { x, y -> runCatching { triangle.sv(x, y) }.getOrNull() },
+        point = { s, v -> runCatching { triangle.point(s, v) }.getOrNull() },
+    )
+    else -> null
+}
+
+/** Where the knob of saturation [s] and brightness [v] sits in Classic's square (0..1 across and down): as [square] says, or as on the app's own. */
+fun classicKnob(square: ClassicSquare?, s: Float, v: Float): List<Float> = square?.point?.invoke(s, v)?.takeIf { it.size >= 2 } ?: listOf(s, 1f - v)
+
+/**
+ * The hue, saturation and brightness a touch at ([x], [y]) of Classic's square picks (0..1 across and down) from the colour
+ * [h], [s], [v]: on the app's own square saturation across and brightness up; on [square], what it says; on its hue ring
+ * ([ring]: the touch began there), the hue alone. None while the plugin says nothing.
+ */
+fun classicTouch(square: ClassicSquare?, x: Float, y: Float, ring: Boolean, h: Float, s: Float, v: Float): List<Float>? {
+    val (cx, cy) = x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+    if (square == null) return listOf(h, cx, 1f - cy)
+    if (ring) return square.hue(x, y)?.let { listOf(it, s, v) }
+    return square.pick(cx, cy)?.takeIf { it.size >= 2 }?.let { listOf(h, it[0], it[1]) }
+}
+
+/** Whether a touch starting at ([x], [y]) of Classic's square is on [square]'s own hue ring. */
+fun classicRing(square: ClassicSquare?, x: Float, y: Float): Boolean = square?.hue?.invoke(x, y) != null
+
+/** A row plugins add to a frame's options: In-between (a frame drawn between it and the next), or an action of theirs for the frame. */
+sealed interface FramePluginRow {
+    val label: String
+
+    data object Inbetween : FramePluginRow {
+        override val label = "In-between"
+    }
+
+    data class Action(val key: String, override val label: String) : FramePluginRow
+}
+
+/**
+ * What plugins add under a frame's Duplicate and Delete: In-between while one draws in-betweens and another frame follows
+ * ([beforeLast]), then their actions for a frame; none while a plugin fails to say.
+ */
+fun framePluginRows(p: Plugins, beforeLast: Boolean): List<FramePluginRow> =
+    listOfNotNull(FramePluginRow.Inbetween.takeIf { beforeLast && runCatching { p.tweens() }.getOrDefault(false) }) +
+        runCatching { p.actionsIn(PluginPlace.FRAME) }.getOrDefault(emptyList()).map { FramePluginRow.Action(it.key, it.label) }
+
+/** The frame options card's height with [rows] more under Duplicate and Delete, each a line and a row. */
+fun frameOptionsHeight(rows: Int): Dp = AssistSize.SheetHeight + (GuideSize.Line + AssistSize.SwitchRow) * rows
 
 /** The filter layers on offer, a section for each of their groups. */
 fun filterLayerSections(p: Plugins): List<List<Pair<String, String>>> =

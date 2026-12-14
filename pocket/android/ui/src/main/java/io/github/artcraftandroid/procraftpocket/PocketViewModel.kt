@@ -604,7 +604,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             QuickAfter.Frame -> { stopPlaying(); frameOptionsOpen = false; changed(); return }
             is QuickAfter.Opacity -> { opacityAsked = after.id; open(Panel.Layers); return }
             // the message bar, as an undo says its step: "Solo visibility" then "on"
-            is QuickAfter.Told -> { say(after.words.substringBeforeLast(' '), after.words.substringAfterLast(' ')); changed(); return }
+            is QuickAfter.Told -> { say(after.words.substringBeforeLast(' '), after.words.substringAfterLast(' '), io.github.artcraftandroid.procraft.core.NoticeKind.DONE); changed(); return }
             QuickAfter.PaintColour -> { open(null); changed(); return }
             QuickAfter.ShapeHold -> {
                 quickShapeHold = !quickShapeHold
@@ -838,6 +838,29 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         frameOptionsOpen = false
         currentFrameId()?.let { session?.deleteLayer(it) }
         changed()
+    }
+
+    /** Whether another frame follows the current one (an in-between goes between the two). */
+    fun frameBeforeLast(): Boolean = currentFrame?.let { it < animationFrameIds.size - 1 } ?: false
+
+    /** A plugin's In-between: a frame it draws between the current one and the next, off the main thread; why not, if it can't. */
+    fun addInbetween() {
+        frameOptionsOpen = false
+        val s = session ?: return
+        val id = currentFrameId() ?: return
+        viewModelScope.launch {
+            val made = withContext(Dispatchers.Default) { runCatching { s.addInbetween(id) }.getOrNull() }
+            if (session !== s) return@launch
+            if (made == null) say("In-between", "goes between two frames of one layer each, with something drawn") else changed()
+        }
+    }
+
+    /** A plugin's action [key] from a frame's options, run with that frame's layer current. */
+    fun runFrameAction(key: String) {
+        frameOptionsOpen = false
+        val id = currentFrameId() ?: return
+        session?.selectLayer(id)
+        runPluginAction(key)
     }
 
     /** Bumped as the hold changes, so its sheet reads it again. */
@@ -1376,7 +1399,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 if (frames != null) {
                     changed()
                     if (frames.added == 0u) say("Insert", if (frames.full) "no room for more layers" else "this picture can't be opened")
-                    else say("Frames", "saved to timeline")
+                    else say("Frames", "saved to timeline", io.github.artcraftandroid.procraft.core.NoticeKind.DONE)
                     return@launch
                 }
             }
@@ -1433,7 +1456,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             added == 0 -> say("Insert", if (full) "no room for more layers" else "this video can't be opened")
             else -> {
                 if (animation.let { it == null || it.pages }) setAnimationAssist(true) else changed()
-                say("Frames", "saved to timeline")
+                say("Frames", "saved to timeline", io.github.artcraftandroid.procraft.core.NoticeKind.DONE)
             }
         }
     }
@@ -1714,10 +1737,10 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         step(session?.redo(), "Redo")
     }
 
-    /** An undo or redo the touches or a button did: its message, as the phone shows it. */
+    /** An undo or redo the touches or a button did: its message, as the phone shows it (unless a plugin hides it). */
     fun step(name: String?, verb: String) {
         changed()
-        if (name == null) return
+        if (name == null || !noticeShows(plugins.plugins, io.github.artcraftandroid.procraft.core.NoticeKind.STEP)) return
         message = verb to name
         messageJob?.cancel()
         messageJob = viewModelScope.launch {
@@ -1726,8 +1749,12 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The message bar shows [bold] then [rest] for a moment. */
-    fun say(bold: String, rest: String) {
+    /**
+     * The message bar shows [bold] then [rest] for a moment: a notice of [kind], something gone wrong unless it says (one
+     * of something done goes by unseen while a plugin hides it).
+     */
+    fun say(bold: String, rest: String, kind: io.github.artcraftandroid.procraft.core.NoticeKind = io.github.artcraftandroid.procraft.core.NoticeKind.PROBLEM) {
+        if (!noticeShows(plugins.plugins, kind)) return
         message = bold to rest
         messageJob?.cancel()
         messageJob = viewModelScope.launch {

@@ -9,10 +9,13 @@ import io.github.artcraftandroid.procraft.canvas.readKeptValues
 import io.github.artcraftandroid.procraft.core.CanvasSessionInterface
 import io.github.artcraftandroid.procraft.core.NoHandle
 import io.github.artcraftandroid.procraft.core.PluginInfo
+import io.github.artcraftandroid.procraft.core.PluginBrushControl
 import io.github.artcraftandroid.procraft.core.PluginOffer
 import io.github.artcraftandroid.procraft.core.Adjustment
 import io.github.artcraftandroid.procraft.core.PluginAction
 import io.github.artcraftandroid.procraft.core.PluginKind
+import io.github.artcraftandroid.procraft.core.PluginBadge
+import io.github.artcraftandroid.procraft.core.BadgeLine
 import io.github.artcraftandroid.procraft.core.PluginLayerFilter
 import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.PluginSlider
@@ -26,6 +29,9 @@ import io.github.artcraftandroid.procraft.core.PluginReach
 import io.github.artcraftandroid.procraft.core.PluginSource
 import io.github.artcraftandroid.procraft.core.Plugins
 import io.github.artcraftandroid.procraft.core.SafeModeOffer
+import io.github.artcraftandroid.procraft.core.NoticeKind
+import androidx.compose.ui.graphics.Color
+import io.github.artcraftandroid.procraft.ui.layerLabelColour
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -185,7 +191,7 @@ class PocketPluginsTest {
         assertNull(reachWords(PluginFit(PluginReach.ALL, emptyList(), listOf(PluginInterface.FULL, PluginInterface.POCKET)), PluginInterface.FULL))
         // a part without words of its own still reads as words
         assertEquals("some new part", partWords("some_new_part"))
-        assertEquals(listOf(PluginPlace.PEN, PluginPlace.FRAME), POCKET_LACKS_PLACES)
+        assertEquals(listOf(PluginPlace.PEN), POCKET_LACKS_PLACES)
     }
 
     @Test
@@ -343,5 +349,266 @@ class PocketPluginsTest {
             .substringAfter("private fun addPendingBrushes() {").substringBefore("\n    }\n")
         val engines = pending.indexOf("runCatching { s.makeEngineBrushes(read, null) }")
         assertTrue(engines >= 0 && engines < pending.indexOf("s.addBrushesRead(read, 0u)"))
+    }
+
+    private val penRows = listOf(PluginBrushControl("pen.nib", "Nib", listOf("Round", "Flat")), PluginBrushControl("pen.ink", "Ink", listOf("Wet", "Dry", "Dusty")))
+
+    @Test
+    fun onlyPluginsThatAreOnAndWorkAddBrushRows() {
+        val on = info("pen", on = true).copy(brushControls = penRows)
+        assertEquals(penRows, pocketBrushControls(listOf(on, info("off").copy(brushControls = penRows), on.copy(id = "bad", problem = "broken"))))
+        assertEquals(emptyList<PluginBrushControl>(), pocketBrushControls(listOf(info("off").copy(brushControls = penRows))))
+    }
+
+    @Test
+    fun theStudioShowsThePluginsBrushRowsAtTheFootOfProperties() {
+        val rows = penRows
+        assertEquals(POCKET_STUDIO, studioPages(emptyList()))
+        val pages = studioPages(rows)
+        assertEquals(POCKET_STUDIO.map { it.name }, pages.map { it.name })
+        val props = pages.first { it.name == "Properties" }.sections
+        val own = POCKET_STUDIO.first { it.name == "Properties" }.sections.size
+        assertEquals(listOf("Nib", "Ink"), props.drop(own).map { it.title })
+        val nib = props[own].rows.single() as StudioRow.Choice
+        assertEquals("pen.nib" to listOf("Round", "Flat"), nib.key to nib.options)
+        // every other page as it was, and their values read with the studio's own
+        assertTrue(pages.zip(POCKET_STUDIO).all { (a, b) -> a.name == "Properties" || a === b })
+        assertEquals((POCKET_STUDIO_KEYS + listOf("pen.nib", "pen.ink")).sorted(), studioKeys(pages).sorted())
+        assertTrue("brush_controls" !in POCKET_LACKS_PARTS)
+    }
+
+    @Test
+    fun theOpenStudioGoesByThePagesWithThePluginsRows() {
+        val studio = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketBrushes.kt").readText()
+            .substringAfter("fun BrushStudio(").substringBefore("\n}\n")
+        assertTrue(studio.contains("val pages = remember { studioPages(pocketBrushControls(vm.plugins.list)) }"))
+        assertTrue(studio.contains("val values = remember(tick) { keys.zip(session.studioSettings(keys)).toMap() }"))
+        assertTrue(studio.contains("for (section in pages[page].sections) {"))
+    }
+
+    @Test
+    fun theLayersPlusShowsEachKindsBadgeAndTheFilterLayersBadge() {
+        val drawn = PluginBadge(listOf(BadgeLine(listOf(0f, 0f, 1f, 1f), false)), emptyList())
+        val plug = PluginBadge(emptyList(), listOf(0.5f, 0.5f))
+        val filter = PluginBadge(emptyList(), listOf(0.25f, 0.75f))
+        val store = object : Store(emptyList()) {
+            override fun layerKinds() = listOf(PluginKind("panel", "Comic Panel", drawn, emptyList()), PluginKind("vector", "Vector", null, emptyList()))
+        }
+        // the core's badges stand in: its own functions can't run here
+        fun badge(row: NewLayerRow, p: Plugins = store) = newLayerBadge(row, p, kindBadge = { it.badge ?: plug }, filterBadge = { filter })
+        assertNull(badge(NewLayerRow.Plain))
+        assertEquals(drawn, badge(NewLayerRow.Kind("panel", "Comic Panel")))
+        assertEquals(plug, badge(NewLayerRow.Kind("vector", "Vector")))
+        assertEquals(filter, badge(NewLayerRow.Filter))
+        // a kind no plugin adds now, or a store that fails to say: no badge
+        assertNull(badge(NewLayerRow.Kind("gone", "Gone")))
+        val failing = object : Store(emptyList()) {
+            override fun layerKinds(): List<PluginKind> = error("the plugin stopped")
+        }
+        assertNull(badge(NewLayerRow.Kind("panel", "Comic Panel"), failing))
+    }
+
+    @Test
+    fun theLayersPlusMenuGivesEachRowItsBadge() {
+        val add = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketLayers.kt").readText()
+            .substringAfter("RoundButton(PcIcons.Add, \"Add a Layer\") {").substringBefore("addLayerRow(vm, session, row, at, screenHeight) }")
+        assertTrue(add.contains("val icon = if (row == NewLayerRow.Plain) PcIcons.MenuNewLayer else null"))
+        assertTrue(add.contains("MenuItem(row.label, icon, badge = newLayerBadge(row, vm.plugins.plugins))"))
+    }
+
+    @Test
+    fun aMenuRowDrawsItsBadgeInItsGlyphsPlace() {
+        // the Full interface's menu badge (28.8 by 22.4, lines 2.4) at the glyphs' 24 across
+        val scale = 24f / 28.8f
+        assertEquals(24f, MenuSize.BadgeWidth.value, 0.01f)
+        assertEquals(22.4f * scale, MenuSize.BadgeHeight.value, 0.01f)
+        assertEquals(2.4f * scale, MenuSize.BadgeLine.value, 0.01f)
+        val row = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketMenus.kt").readText()
+            .substringAfter("fun MenuLayer(").substringBefore("\n}\n")
+        val glyph = row.substringAfter("Box(Modifier.size(MenuSize.IconBox), contentAlignment = Alignment.Center) {").substringBefore("Spacer(Modifier.width(6.dp))")
+        assertTrue(glyph.contains("val badge = item.badge\n"))
+        assertTrue(glyph.contains("if (badge != null) {"))
+        assertTrue(glyph.contains("Canvas(Modifier.size(MenuSize.BadgeWidth, MenuSize.BadgeHeight)) { badgeDrawing(badge, ink, MenuSize.BadgeLine.toPx()) }"))
+        assertEquals(null, MenuItem("Layer") {}.badge)
+    }
+
+    @Test
+    fun aPluginsLayerShowsItsKindsBadgeOnItsThumbnailAsInTheFullInterface() {
+        val thumb = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketLayers.kt").readText()
+            .substringAfter("private fun LayerThumb(").substringBefore("\n}\n")
+        assertTrue(thumb.contains("l.pluginBadge?.let { ThumbnailBadge(it) }"))
+        // both interfaces draw badges by the one shared drawing
+        val full = File("../../../android/app/src/main/java/io/github/artcraftandroid/procraft/ui/LayersPanel.kt").readText()
+        assertTrue(full.contains("l.pluginBadge?.let { ThumbnailBadge(it) }") && !full.contains("fun DrawScope.badgeDrawing("))
+    }
+
+    @Test
+    fun aLabelIsItsColourMadeOpaque() {
+        assertNull(layerLabelColour(null))
+        assertEquals(Color(0xFF3366CC), layerLabelColour(0x3366CCu))
+        assertEquals(Color(0xFFFF0000), layerLabelColour(0xFF0000u))
+        assertEquals(Color.Black, layerLabelColour(0u))
+    }
+
+    @Test
+    fun theLayerLabelHookReachesPocket() {
+        assertTrue("layer_label" in POCKET_HOOKS && "layer_label" !in POCKET_LACKS_HOOKS)
+    }
+
+    @Test
+    fun aLayersRowShowsItsLabelDownItsLeftEdgeAsInTheFullInterface() {
+        val line = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketLayers.kt").readText()
+            .substringAfter("private fun LayerLine(").substringBefore("\n}\n")
+        // over the row's fill, so the current layer's blue doesn't hide it; a group's row too
+        assertTrue(line.contains(".clip(SmoothCornerShape(12.dp)).background(fill).labelled(l).clickable(onClick = onTap)"))
+        // the Full interface's rows, a group's and a mask's among them, by the one shared strip
+        val full = File("../../../android/app/src/main/java/io/github/artcraftandroid/procraft/ui/LayersPanel.kt").readText()
+        assertEquals(3, Regex("\\.labelled\\(l\\)").findAll(full).count())
+        assertTrue(!full.contains("fun Modifier.labelled("))
+    }
+
+    /** A store with a picker plugin on: its answers, and what it was asked. */
+    private class PickerStore(val on: Boolean = true, val triangle: Boolean = false) : Store(emptyList()) {
+        override fun pickerOn() = on
+        override fun colourTriangle() = triangle
+        override fun pickerPick(x: Float, y: Float) = listOf(x * 2f, y / 2f)
+        override fun pickerPoint(s: Float, v: Float) = listOf(v, s)
+        override fun pickerHue(x: Float, y: Float) = if (x > 0.9f) y else null
+        override fun pickerHuePoint(h: Float) = listOf(1f, h)
+    }
+
+    private val triangle = ClassicTriangle(picture = { _, n -> ByteArray(n.toInt()) }, sv = { x, y -> listOf(y, x) }, point = { s, v -> listOf(s / 2f, v / 2f) })
+
+    @Test
+    fun classicGoesByAPickerPluginElseATriangleElseItsOwnSquare() {
+        val drawn = mutableListOf<Pair<Float, UInt>>()
+        val picker = classicSquare(PickerStore(triangle = true), { h, n -> drawn += h to n; ByteArray(4) }, triangle)!!
+        assertEquals(4, picker.picture(0.25f, 8)?.size)
+        assertEquals(listOf(0.25f to 8u), drawn)
+        assertEquals(listOf(0.4f, 0.15f), picker.pick(0.2f, 0.3f))
+        assertEquals(listOf(0.7f, 0.1f), picker.point(0.1f, 0.7f))
+        assertEquals(0.5f, picker.hue(0.95f, 0.5f))
+        assertEquals(listOf(1f, 0.3f), picker.huePoint(0.3f))
+        // a triangle a plugin asks for: the core's, no hue ring
+        val tri = classicSquare(PickerStore(on = false, triangle = true), { _, _ -> error("no picker is on") }, triangle)!!
+        assertEquals(6, tri.picture(0.5f, 6)?.size)
+        assertEquals(listOf(0.3f, 0.2f), tri.pick(0.2f, 0.3f))
+        assertNull(tri.hue(0.95f, 0.5f))
+        assertNull(tri.huePoint(0.3f))
+        // neither, or a store that fails to say: the app's own square
+        assertNull(classicSquare(PickerStore(on = false), { _, _ -> null }, triangle))
+        val failing = object : Store(emptyList()) {
+            override fun pickerOn(): Boolean = error("the plugin stopped")
+        }
+        assertNull(classicSquare(failing, { _, _ -> null }, triangle))
+    }
+
+    @Test
+    fun classicsKnobSitsWhereItsSquareSays() {
+        assertEquals(listOf(0.2f, 0.3f), classicKnob(null, 0.2f, 0.7f))
+        val picker = classicSquare(PickerStore(), { _, _ -> null }, triangle)
+        assertEquals(listOf(0.7f, 0.2f), classicKnob(picker, 0.2f, 0.7f))
+        // a plugin that says nothing: where the app's own square has it
+        val silent = ClassicSquare(picture = { _, _ -> null }, pick = { _, _ -> null }, point = { _, _ -> null })
+        assertEquals(listOf(0.2f, 0.3f), classicKnob(silent, 0.2f, 0.7f))
+    }
+
+    @Test
+    fun aTouchOnClassicPicksAsItsSquareSays() {
+        // the app's own: saturation across, brightness up, kept on the square
+        assertEquals(listOf(0.1f, 0.25f, 0f), classicTouch(null, 0.25f, 1.5f, false, 0.1f, 0.5f, 0.5f))
+        val picker = classicSquare(PickerStore(), { _, _ -> null }, triangle)
+        assertEquals(listOf(0.1f, 0.4f, 0.15f), classicTouch(picker, 0.2f, 0.3f, false, 0.1f, 0.5f, 0.5f))
+        // begun on its hue ring: the hue alone moves; off it, nothing
+        assertTrue(classicRing(picker, 0.95f, 0.6f) && !classicRing(picker, 0.5f, 0.6f) && !classicRing(null, 0.95f, 0.6f))
+        assertEquals(listOf(0.6f, 0.5f, 0.5f), classicTouch(picker, 0.95f, 0.6f, true, 0.1f, 0.5f, 0.5f))
+        assertNull(classicTouch(picker, 0.5f, 0.6f, true, 0.1f, 0.5f, 0.5f))
+    }
+
+    @Test
+    fun thePickerAndTriangleHooksReachPocket() {
+        for (hook in listOf("picker", "colour_triangle")) assertTrue(hook, hook in POCKET_HOOKS && hook !in POCKET_LACKS_HOOKS)
+    }
+
+    @Test
+    fun bothColourPanelsClassicGoesByThePlugins() {
+        val colours = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketColours.kt").readText()
+        assertTrue(colours.contains("ColourTab.Classic -> ClassicPicker(hue, hsv[1], hsv[2], remember(vm.plugins.list) { classicSquare(vm.plugins.plugins, session::pickerPicture) }, pick)"))
+        assertTrue(colours.contains("ColourTab.Classic -> ClassicPicker(hue, hsv[1], hsv[2], remember(vm.plugins.list) { classicSquare(vm.plugins.plugins, { h, n -> vm.session?.pickerPicture(h, n) }) }, pick)"))
+        val picker = colours.substringAfter("private fun ClassicPicker(").substringBefore("\n}\n")
+        assertTrue(picker.contains("classicTouch(square, x, y, ring, hue, saturation, brightness)") && picker.contains("classicKnob(plugin, s, v)"))
+        // the hue on the plugin's own ring: no hue slider under the square
+        assertTrue(picker.contains("if (!ringed) {"))
+    }
+
+    @Test
+    fun aNoticeAPluginHidesGoesByUnseenButOneOfSomethingWrongNever() {
+        val hidden = mutableSetOf<NoticeKind>()
+        val store = object : Store(emptyList()) {
+            var fails = false
+            override fun showsNotice(kind: NoticeKind): Boolean = if (fails) error("the plugin stopped") else kind !in hidden
+        }
+        assertTrue(NoticeKind.entries.all { noticeShows(store, it) })
+        hidden += listOf(NoticeKind.STEP, NoticeKind.DONE, NoticeKind.PROBLEM)
+        assertEquals(listOf(NoticeKind.PROBLEM), NoticeKind.entries.filter { noticeShows(store, it) })
+        store.fails = true
+        assertTrue(NoticeKind.entries.all { noticeShows(store, it) })
+    }
+
+    @Test
+    fun theMessageBarAsksBeforeTellingAStepOrSomethingDone() {
+        val vm = File("src/main/java/io/github/artcraftandroid/procraftpocket/PocketViewModel.kt").readText()
+        val step = vm.substringAfter("fun step(name: String?, verb: String) {").substringBefore("\n    }\n")
+        assertTrue(step.contains("if (name == null || !noticeShows(plugins.plugins, io.github.artcraftandroid.procraft.core.NoticeKind.STEP)) return"))
+        val say = vm.substringAfter("fun say(bold: String, rest: String,").substringBefore("\n    }\n")
+        assertTrue(say.contains("if (!noticeShows(plugins.plugins, kind)) return"))
+        // what was done says so; what went wrong goes on saying it
+        assertEquals(2, Regex("say\\(\"Frames\", \"saved to timeline\", io.github.artcraftandroid.procraft.core.NoticeKind.DONE\\)").findAll(vm).count())
+        assertTrue(vm.contains("after.words.substringAfterLast(' '), io.github.artcraftandroid.procraft.core.NoticeKind.DONE)"))
+    }
+
+    @Test
+    fun theNoticeHooksReachPocket() {
+        for (hook in listOf("hide_notices", "hide_undo_notice")) assertTrue(hook, hook in POCKET_HOOKS && hook !in POCKET_LACKS_HOOKS)
+    }
+
+    @Test
+    fun aFramesOptionsOfferInBetweenBeforeTheLastFrameAndThePluginsFrameActions() {
+        val store = object : Store(emptyList()) {
+            var tweens: Boolean? = true
+            override fun tweens() = tweens ?: error("the plugin stopped")
+            override fun actionsIn(place: PluginPlace) =
+                if (place == PluginPlace.FRAME) listOf(PluginAction("onion.mark", "Mark Frame", PluginPlace.FRAME)) else emptyList()
+        }
+        val action = FramePluginRow.Action("onion.mark", "Mark Frame")
+        assertEquals(listOf(FramePluginRow.Inbetween, action), framePluginRows(store, beforeLast = true))
+        assertEquals(listOf("In-between", "Mark Frame"), framePluginRows(store, beforeLast = true).map { it.label })
+        // the last frame has none after it; a plugin off this hook, or failing to say, offers none
+        assertEquals(listOf<FramePluginRow>(action), framePluginRows(store, beforeLast = false))
+        store.tweens = false
+        assertEquals(listOf<FramePluginRow>(action), framePluginRows(store, beforeLast = true))
+        store.tweens = null
+        assertEquals(listOf<FramePluginRow>(action), framePluginRows(store, beforeLast = true))
+        // the card grows a line and a row for each
+        assertEquals(AssistSize.SheetHeight + (GuideSize.Line + AssistSize.SwitchRow) * 2, frameOptionsHeight(2))
+    }
+
+    @Test
+    fun theFrameOptionsShowThePluginsRowsAndEachDoesItsPart() {
+        val dir = "src/main/java/io/github/artcraftandroid/procraftpocket"
+        val anim = File("$dir/PocketAnimation.kt").readText()
+        assertTrue(anim.contains("framePluginRows(vm.plugins.plugins, vm.frameBeforeLast())") && anim.contains("frameOptionsHeight(extra.size)), extra)"))
+        val sheet = anim.substringAfter("private fun FrameOptionsSheet(").substringBefore("\n}\n")
+        assertTrue(sheet.contains("FramePluginRow.Inbetween -> vm.addInbetween(); is FramePluginRow.Action -> vm.runFrameAction(row.key)"))
+        val vm = File("$dir/PocketViewModel.kt").readText()
+        assertTrue(vm.substringAfter("fun addInbetween() {").substringBefore("\n    }\n").contains("s.addInbetween(id)"))
+        val run = vm.substringAfter("fun runFrameAction(key: String) {").substringBefore("\n    }\n")
+        assertTrue(run.indexOf("session?.selectLayer(id)") in 0 until run.indexOf("runPluginAction(key)"))
+    }
+
+    @Test
+    fun framesActionsAndInBetweenReachPocket() {
+        assertTrue(PluginPlace.FRAME !in POCKET_LACKS_PLACES)
+        assertTrue("inbetween" in POCKET_HOOKS && "inbetween" !in POCKET_LACKS_HOOKS)
     }
 }

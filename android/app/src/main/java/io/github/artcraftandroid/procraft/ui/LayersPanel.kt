@@ -1157,56 +1157,7 @@ private fun Thumb(vm: CanvasViewModel, l: LayerInfo, shape: Shape, held: Boolean
             }
         }
         // a plugin's layer: its kind's badge in its corner, as its manifest draws it
-        l.pluginBadge?.let { badge ->
-            androidx.compose.foundation.Canvas(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(18.dp, 14.dp)) {
-                drawRoundRect(PluginBadgeBehind, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-                badgeDrawing(badge, Color.White, 1.5.dp.toPx())
-            }
-        }
-    }
-}
-
-/** How wide the colour a plugin labels a layer with shows, down the left edge of its row. */
-private val LabelWidth = 5.dp
-
-/** The colour a plugin labels [l] with, if one does, down the left edge of its row. */
-private fun Modifier.labelled(l: LayerInfo): Modifier {
-    val label = l.label ?: return this
-    val colour = Color(0xFF000000L or label.toLong())
-    return drawBehind { drawRect(colour, size = Size(LabelWidth.toPx(), size.height)) }
-}
-
-/** The badge behind a plugin's layer's glyph on its thumbnail. */
-private val PluginBadgeBehind = Color(0x99000000)
-
-/**
- * A plugin's [badge]'s lines and dots in [ink] over the whole of this scope (its box, 0 to 1 across and down): its lines
- * [width] thick, its dots squares twice that across.
- */
-private fun DrawScope.badgeDrawing(badge: io.github.artcraftandroid.procraft.core.PluginBadge, ink: Color, width: Float) {
-    val (w, h) = size.width to size.height
-    for (line in badge.lines) {
-        val p = line.points
-        if (p.size < 4) continue
-        val path = Path().apply {
-            moveTo(w * p[0], h * p[1])
-            var i = 2
-            while (i + 1 < p.size) {
-                if (line.curved && i + 5 < p.size) {
-                    cubicTo(w * p[i], h * p[i + 1], w * p[i + 2], h * p[i + 3], w * p[i + 4], h * p[i + 5])
-                    i += 6
-                } else {
-                    lineTo(w * p[i], h * p[i + 1])
-                    i += 2
-                }
-            }
-        }
-        drawPath(path, ink, style = androidx.compose.ui.graphics.drawscope.Stroke(width))
-    }
-    val node = width * 2
-    for (i in 0 until badge.dots.size / 2) {
-        val (x, y) = w * badge.dots[2 * i] to h * badge.dots[2 * i + 1]
-        drawRect(ink, Offset(x - node / 2, y - node / 2), Size(node, node))
+        l.pluginBadge?.let { ThumbnailBadge(it) }
     }
 }
 

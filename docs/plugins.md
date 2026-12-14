@@ -92,20 +92,20 @@ one is on in the other, with its settings. What reaches each:
 | `interface_colour` | yes | partly: the canvas surround, not the accent |
 | Folders (`artwork_saved`, `gallery_opened`, `video_exported`, `folder` controls) | yes | yes |
 | `reference_windows` | yes | no: one Reference window |
-| Colour panel (`picker`, `colour_triangle`, `colour_panel`, `floating_picker_only`, the Classic picker's menu) | yes | no |
-| Brush studio (`randomise_brush`, rows in the brush studio) and `stroke_sound` | yes | partly: Randomise beside Cancel; no plugin rows in the studio, no stroke sounds |
-| `brush_preview_colour`, `layer_label`, `inbetween` | yes | no |
-| `hide_notices`, `hide_undo_notice` | yes | no |
+| Colour panel (`picker`, `colour_triangle`, `colour_panel`, `floating_picker_only`, the Classic picker's menu) | yes | partly: Classic's square as a picker plugin draws it, or the triangle; no slider steps, floating window or Classic's menu |
+| Brush studio (`randomise_brush`, rows in the brush studio) and `stroke_sound` | yes | partly: Randomise beside Cancel and plugin rows at the foot of Properties; no stroke sounds |
+| `brush_preview_colour`, `layer_label`, `inbetween` | yes | partly: layer labels and In-between; no brush preview colours |
+| `hide_notices`, `hide_undo_notice` | yes | yes: the message bar's |
 | The tablet's layout and size (`floating_panels`, `pin_panels`, `panel_layout`, `interface_scale`, `interface_part_scale`, `keep_clear`, `slider_look`) | yes | no: Pocket has no such parts |
 | Keys (`key_shortcut`, `press` on controls and actions, `AppCommand.Key`) | yes | no: no hardware keys |
-| Brush engines | yes | partly: brushes draw, come in by the library's + › Import from Files, Share or Open with, and open their plugin's own studio; no plugin rows in the app's studio |
-| Kinds of layer and filter layers | yes | yes: Layers' + turns into a menu of them, without the kinds' badges yet |
+| Brush engines | yes | yes: brushes draw, come in by the library's + › Import from Files, Share or Open with, and open their plugin's own studio |
+| Kinds of layer and filter layers | yes | yes: Layers' + turns into a menu of them, each beside its badge, as their layers' thumbnails show it |
 | Kinds of artwork | yes | no |
 | Filters | yes | yes: in Adjustments, a group under the app's own |
 | Actions: on the card and in the Canvas tab | yes | yes |
 | Actions: Adjustments | yes | yes: in the filters' group |
 | Actions: layer options, the Layers panel | yes | yes: under a layer's options and in Layer Actions |
-| Actions: frame options | yes | no |
+| Actions: frame options | yes | yes |
 | Actions at the pen (`pen`) | yes | no: no pen buttons |
 | The card: switches, sliders, choices, features | yes | yes |
 | The card: `file` and `texture` controls | yes | no |

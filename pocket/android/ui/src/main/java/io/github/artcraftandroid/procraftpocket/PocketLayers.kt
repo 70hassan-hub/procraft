@@ -67,6 +67,8 @@ import io.github.artcraftandroid.procraft.core.ShownRow
 import io.github.artcraftandroid.procraft.core.blendModes
 import io.github.artcraftandroid.procraft.core.rowHoldSeconds
 import io.github.artcraftandroid.procraft.ui.PcIcons
+import io.github.artcraftandroid.procraft.ui.ThumbnailBadge
+import io.github.artcraftandroid.procraft.ui.labelled
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -245,7 +247,12 @@ fun LayersSheet(vm: PocketViewModel, session: CanvasSession) {
                         session.addLayer()
                         changed()
                     } else {
-                        vm.menu = glassMenu(listOf(rows.map { row -> MenuItem(row.label) { addLayerRow(vm, session, row, at, screenHeight) } }), at, screenHeight)
+                        // each row beside its glyph: a layer the app's, a kind or a filter layer its badge
+                        val items = rows.map { row ->
+                            val icon = if (row == NewLayerRow.Plain) PcIcons.MenuNewLayer else null
+                            MenuItem(row.label, icon, badge = newLayerBadge(row, vm.plugins.plugins)) { addLayerRow(vm, session, row, at, screenHeight) }
+                        }
+                        vm.menu = glassMenu(listOf(items), at, screenHeight)
                     }
                 }
             }
@@ -506,7 +513,8 @@ private fun LayerLine(
             }
         }
         Row(
-            Modifier.offset(x = shift).fillMaxWidth().fillMaxHeight().clip(SmoothCornerShape(12.dp)).background(fill).clickable(onClick = onTap),
+            // a plugin's label down its left edge, as on the Full interface
+            Modifier.offset(x = shift).fillMaxWidth().fillMaxHeight().clip(SmoothCornerShape(12.dp)).background(fill).labelled(l).clickable(onClick = onTap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (group) {
@@ -536,7 +544,7 @@ private fun LayerLine(
     }
 }
 
-/** A layer's thumbnail, read off the main thread. */
+/** A layer's thumbnail, read off the main thread; a plugin's layer's with its kind's badge. */
 @Composable
 private fun LayerThumb(session: CanvasSession, l: LayerInfo, rev: Int) {
     val c = LocalPocketColors.current
@@ -545,6 +553,8 @@ private fun LayerThumb(session: CanvasSession, l: LayerInfo, rev: Int) {
     }
     Box(Modifier.padding(start = 3.7.dp).size(PocketSize.LayerThumbWidth, PocketSize.LayerThumbHeight).clip(SmoothCornerShape(8.dp)).background(c.thumb)) {
         thumb?.let { Image(it, l.name, Modifier.size(PocketSize.LayerThumbWidth, PocketSize.LayerThumbHeight), contentScale = ContentScale.Fit) }
+        // a plugin's layer or a filter layer: its kind's badge in its corner, as on the Full interface
+        l.pluginBadge?.let { ThumbnailBadge(it) }
     }
 }
 

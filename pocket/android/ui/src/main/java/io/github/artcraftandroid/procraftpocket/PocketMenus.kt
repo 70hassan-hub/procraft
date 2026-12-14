@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.procraftpocket
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,10 +38,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.procraft.core.PluginBadge
 import io.github.artcraftandroid.procraft.ui.PcIcons
+import io.github.artcraftandroid.procraft.ui.badgeDrawing
 
-/** A menu's row: its name, its glyph (none in the plain menus), red when it deletes. */
-data class MenuItem(val label: String, val icon: ImageVector? = null, val danger: Boolean = false, val act: () -> Unit)
+/**
+ * A menu's row: its name, its glyph (none in the plain menus) or a plugin's [badge] in the glyph's place (a kind of
+ * layer's in Layers' +), red when it deletes.
+ */
+data class MenuItem(val label: String, val icon: ImageVector? = null, val danger: Boolean = false, val badge: PluginBadge? = null, val act: () -> Unit)
 
 /**
  * A menu open over the screen: its rows in sections (a gap with a line between them), where it
@@ -120,6 +126,11 @@ object MenuSize {
     val SectionGap = 23.dp
     val Corner = 20.dp
     val IconBox = 40.dp
+
+    /** A plugin's badge in a glyph's place: the Full interface's menu badge (28.8 × 22.4, its lines 2.4) at the glyphs' 24 across. */
+    val BadgeWidth = 24.dp
+    val BadgeHeight = 18.67.dp
+    val BadgeLine = 2.dp
     val PlainWidth = 196.dp
     val PlainRow = 38.dp
     val PlainRowWidth = 180.dp
@@ -245,7 +256,12 @@ fun MenuLayer(menu: MenuShown, close: () -> Unit) {
                         } else {
                             Spacer(Modifier.width(2.dp))
                             Box(Modifier.size(MenuSize.IconBox), contentAlignment = Alignment.Center) {
-                                item.icon?.let { Icon(it, null, Modifier.size(24.dp), tint = ink) }
+                                val badge = item.badge
+                                if (badge != null) {
+                                    Canvas(Modifier.size(MenuSize.BadgeWidth, MenuSize.BadgeHeight)) { badgeDrawing(badge, ink, MenuSize.BadgeLine.toPx()) }
+                                } else {
+                                    item.icon?.let { Icon(it, null, Modifier.size(24.dp), tint = ink) }
+                                }
                             }
                             Spacer(Modifier.width(6.dp))
                         }

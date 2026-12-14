@@ -33,9 +33,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,9 @@ import io.github.artcraftandroid.procraft.ui.PcIcons
 import io.github.artcraftandroid.procraft.ui.hsvToRgb
 import io.github.artcraftandroid.procraft.ui.rgbToHsv
 import java.nio.ByteBuffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -261,7 +266,7 @@ private fun ColumnScope.ColourPickers(vm: PocketViewModel, session: CanvasSessio
     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = pickerSideInset(tab)), contentAlignment = Alignment.TopCenter) {
         when (tab) {
             ColourTab.Disc -> DiscPicker(hue, hsv[1], hsv[2], pick)
-            ColourTab.Classic -> ClassicPicker(hue, hsv[1], hsv[2], pick)
+            ColourTab.Classic -> ClassicPicker(hue, hsv[1], hsv[2], remember(vm.plugins.list) { classicSquare(vm.plugins.plugins, session::pickerPicture) }, pick)
             ColourTab.Harmony -> HarmonyPicker(hue, hsv[1], hsv[2], pick)
             ColourTab.Value -> ValuePicker(rgb, hue, hsv[1], hsv[2], pick)
             ColourTab.Palettes -> Unit
@@ -402,7 +407,7 @@ fun OwnColourPickers(vm: PocketViewModel, rgb: Int, tab: ColourTab, modifier: Mo
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         when (tab) {
             ColourTab.Disc -> DiscPicker(hue, hsv[1], hsv[2], pick)
-            ColourTab.Classic -> ClassicPicker(hue, hsv[1], hsv[2], pick)
+            ColourTab.Classic -> ClassicPicker(hue, hsv[1], hsv[2], remember(vm.plugins.list) { classicSquare(vm.plugins.plugins, { h, n -> vm.session?.pickerPicture(h, n) }) }, pick)
             ColourTab.Harmony -> HarmonyPicker(hue, hsv[1], hsv[2], pick)
             ColourTab.Value -> ValuePicker(rgb, hue, hsv[1], hsv[2], pick)
             ColourTab.Palettes -> androidx.compose.runtime.CompositionLocalProvider(LocalSwatchPick provides { picked(it) }) { PalettesPage(vm, Modifier.fillMaxSize()) }
@@ -487,30 +492,54 @@ private fun DiscPicker(h: Float, s: Float, v: Float, pick: (Float, Float, Float)
     }
 }
 
-/** Classic: the saturation and brightness square over a hue slider. */
+/**
+ * Classic: the saturation and brightness square over a hue slider; while a plugin has it ([plugin]: [classicSquare]), its
+ * picture, touches and knob in the square's place, and while it has the hue on a ring of its own, no hue slider: the
+ * hue's knob on its ring, a touch starting there moving the hue.
+ */
 @Composable
-private fun ClassicPicker(h: Float, s: Float, v: Float, pick: (Float, Float, Float) -> Unit) {
+private fun ClassicPicker(h: Float, s: Float, v: Float, plugin: ClassicSquare?, pick: (Float, Float, Float) -> Unit) {
     val hue by rememberUpdatedState(h)
+    val saturation by rememberUpdatedState(s)
+    val brightness by rememberUpdatedState(v)
     val onPick by rememberUpdatedState(pick)
+    val square by rememberUpdatedState(plugin)
+    val ringed = plugin?.huePoint?.invoke(h) != null
     // 340 across as measured, wider on a wider phone, less where the sheet is too short for that
-    BoxWithConstraints { Column(Modifier.width(pickerSide(stretched(ClassicSide, LocalWidthExtra.current), maxWidth, maxHeight - ClassicUnder)), horizontalAlignment = Alignment.CenterHorizontally) {
+    BoxWithConstraints { Column(Modifier.width(pickerSide(stretched(ClassicSide, LocalWidthExtra.current), maxWidth, maxHeight - if (ringed) 0.dp else ClassicUnder)), horizontalAlignment = Alignment.CenterHorizontally) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).clip(SmoothCornerShape(8.dp))) {
+            val px = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
             // the core draws the square at most so many pixels across: drawn stretched to the square
-            val side = colourModelSquareSide(with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1).toUInt()).toInt()
-            val square = remember(h, side) { rgbaPicture(colourModelSquarePicture(ColourModel.HSB, h, side.toUInt()), side) }
+            val side = colourModelSquareSide(px.toUInt()).toInt()
+            val own = remember(h, side, plugin == null) { if (plugin == null) rgbaPicture(colourModelSquarePicture(ColourModel.HSB, h, side.toUInt()), side) else null }
+            // a plugin's, off the main thread: while a drag moves the hue faster than it is drawn, each drawn shows
+            val drawn by produceState<ImageBitmap?>(null, plugin, px) {
+                val p = plugin ?: return@produceState
+                snapshotFlow { hue }.conflate().collect { at -> value = withContext(Dispatchers.Default) { p.picture(at, px)?.let { rgbaPicture(it, px) } } ?: value }
+            }
+            fun send(x: Float, y: Float, ring: Boolean) {
+                classicTouch(square, x, y, ring, hue, saturation, brightness)?.let { (h2, s2, v2) -> onPick(h2, s2, v2) }
+            }
             Canvas(
                 Modifier.matchParentSize().pointerInput(Unit) {
-                    detectDragGestures { ch, _ -> onPick(hue, (ch.position.x / size.width).coerceIn(0f, 1f), 1f - (ch.position.y / size.height).coerceIn(0f, 1f)) }
+                    var ring = false
+                    detectDragGestures(onDragStart = { p -> ring = classicRing(square, p.x / size.width, p.y / size.height) }) { ch, _ ->
+                        send(ch.position.x / size.width, ch.position.y / size.height, ring)
+                    }
                 }.pointerInput(Unit) {
-                    detectTapGestures { p -> onPick(hue, (p.x / size.width).coerceIn(0f, 1f), 1f - (p.y / size.height).coerceIn(0f, 1f)) }
+                    detectTapGestures { p -> send(p.x / size.width, p.y / size.height, classicRing(square, p.x / size.width, p.y / size.height)) }
                 },
             ) {
-                square?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low) }
-                drawCircle(Color.White, 14f, Offset(s * size.width, (1f - v) * size.height), style = Stroke(4f))
+                (if (plugin == null) own else drawn)?.let { drawImage(it, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low) }
+                plugin?.huePoint?.invoke(h)?.takeIf { it.size >= 2 }?.let { drawCircle(Color.White, 14f, Offset(it[0] * size.width, it[1] * size.height), style = Stroke(4f)) }
+                val (kx, ky) = classicKnob(plugin, s, v)
+                drawCircle(Color.White, 14f, Offset(kx * size.width, ky * size.height), style = Stroke(4f))
             }
         }
-        Spacer(Modifier.height(16.dp))
-        HueTrack(h) { pick(it, s, v) }
+        if (!ringed) {
+            Spacer(Modifier.height(16.dp))
+            HueTrack(h) { pick(it, s, v) }
+        }
     } }
 }
 

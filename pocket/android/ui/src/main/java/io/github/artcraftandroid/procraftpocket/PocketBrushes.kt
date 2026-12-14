@@ -80,6 +80,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import io.github.artcraftandroid.procraft.core.BrushLibraryInfo
 import io.github.artcraftandroid.procraft.core.CanvasSession
+import io.github.artcraftandroid.procraft.core.PluginBrushControl
 import io.github.artcraftandroid.procraft.core.SourceKind
 import io.github.artcraftandroid.procraft.core.ThumbnailImage
 import io.github.artcraftandroid.procraft.ui.PcIcons
@@ -791,8 +792,8 @@ private val STUDIO_ICONS = listOf(
     PcIcons.StudioWet, PcIcons.StudioColor, PcIcons.StudioDynamics, PcIcons.PenPressure, PcIcons.StudioProperties, PcIcons.StudioPreview, PcIcons.StudioAbout,
 )
 
-/** Every key the studio's pages read. */
-val POCKET_STUDIO_KEYS: List<String> = POCKET_STUDIO.flatMap { p -> p.sections.flatMap { it.rows } }.mapNotNull {
+/** Every key [pages] read. */
+fun studioKeys(pages: List<StudioPage>): List<String> = pages.flatMap { p -> p.sections.flatMap { it.rows } }.mapNotNull {
     when (it) {
         is StudioRow.Slider -> it.key
         is StudioRow.Toggle -> it.key
@@ -800,7 +801,18 @@ val POCKET_STUDIO_KEYS: List<String> = POCKET_STUDIO.flatMap { p -> p.sections.f
         is StudioRow.Kinds -> it.key
         else -> null
     }
-} + POCKET_STUDIO.flatMap { p -> p.sections.flatMap { it.rows } }.filterIsInstance<StudioRow.TaperBar>().flatMap { listOf(it.start, it.end) }
+} + pages.flatMap { p -> p.sections.flatMap { it.rows } }.filterIsInstance<StudioRow.TaperBar>().flatMap { listOf(it.start, it.end) }
+
+/** Every key the studio's own pages read. */
+val POCKET_STUDIO_KEYS: List<String> = studioKeys(POCKET_STUDIO)
+
+/**
+ * The studio's pages with the rows plugins that are on add ([pocketBrushControls]): a section at
+ * the foot of Properties for each, its label as the title over a choice of its choices.
+ */
+fun studioPages(rows: List<PluginBrushControl>): List<StudioPage> = if (rows.isEmpty()) POCKET_STUDIO else POCKET_STUDIO.map { p ->
+    if (p.name != "Properties") p else StudioPage(p.name, p.sections + rows.map { StudioSection(it.label, listOf(StudioRow.Choice(it.key, it.choices))) })
+}
 
 /** The Grain page's Moving (0) | Texturized (1). */
 const val GRAIN_BEHAVIOR = "grain_behavior"
@@ -826,7 +838,10 @@ fun BrushStudio(vm: PocketViewModel, session: CanvasSession) {
     // a plugin's: Randomise beside Cancel, the brush's settings set at random
     val randomises = remember { studioRandomises(vm.plugins.plugins) }
     DisposableEffect(Unit) { onDispose { if (!closed) session.studioEnd(true) } }
-    val values = remember(tick) { POCKET_STUDIO_KEYS.zip(session.studioSettings(POCKET_STUDIO_KEYS)).toMap() }
+    // the pages with the rows plugins add, as the studio opens
+    val pages = remember { studioPages(pocketBrushControls(vm.plugins.list)) }
+    val keys = remember { studioKeys(pages) }
+    val values = remember(tick) { keys.zip(session.studioSettings(keys)).toMap() }
     fun close(keep: Boolean) {
         closed = true
         session.studioEnd(keep)
@@ -898,7 +913,7 @@ fun BrushStudio(vm: PocketViewModel, session: CanvasSession) {
             Modifier.offset(PocketSize.StudioPaneX, PocketSize.StudioPaneTop).width(maxWidth - PocketSize.StudioPaneX).fillMaxHeight()
                 .verticalScroll(rememberScrollState()).padding(start = PocketSize.StudioSectionX, top = StudioPageSize.Top, bottom = 40.dp),
         ) {
-            for (section in POCKET_STUDIO[page].sections) {
+            for (section in pages[page].sections) {
                 section.title?.let {
                     Box(Modifier.height(StudioPageSize.Head)) {
                         Text(it, Modifier.paddingFromBaseline(top = StudioPageSize.TitleBaseline), color = s.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = PocketSize.TitleTracking, maxLines = 1)
